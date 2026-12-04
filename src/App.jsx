@@ -35,6 +35,9 @@ const clubTienda = t => (t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").
 const stockHeaders = {apikey:SUPABASE_KEY,Authorization:`Bearer ${SUPABASE_KEY}`,"Content-Type":"application/json"};
 const stockDesdeFila = r => ({id:r.id,tipo:r.tipo,categoria:r.categoria,producto:r.producto,colorBase:r.color_base,estampado:r.estampado,colorAcento:r.color_acento,foto:r.foto,cantidad:r.cantidad,ubicacion:r.ubicacion,fechaIngreso:r.created_at});
 const stockAFila = s => ({id:String(s.id),tipo:s.tipo||null,categoria:s.categoria||null,producto:s.producto||null,color_base:s.colorBase||null,estampado:s.estampado||null,color_acento:s.colorAcento||null,foto:s.foto||null,cantidad:Number(s.cantidad)||0,ubicacion:s.ubicacion||null,updated_at:new Date().toISOString()});
+// La tabla stock usa ids tipo UUID
+const nuevoIdStock = () => { try{ if(window.crypto&&crypto.randomUUID)return crypto.randomUUID(); }catch(e){} return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==="x"?r:(r&0x3|0x8)).toString(16);}); };
+const esUUID = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v||""));
 let stockAvisado = false;
 const stockDb = {
   async cargar(){
@@ -44,13 +47,14 @@ const stockDb = {
   async sincronizar(prev,next){
     const antes=new Map(prev.map(s=>[s.id,s])); const ahora=new Set(next.map(s=>s.id));
     const cambiados=next.filter(s=>{const a=antes.get(s.id);return !a||a.cantidad!==s.cantidad||a.ubicacion!==s.ubicacion;});
-    const borrados=prev.filter(s=>!ahora.has(s.id)).map(s=>String(s.id));
+    const borrados=prev.filter(s=>!ahora.has(s.id)).map(s=>String(s.id)).filter(esUUID);
     let ok=true; const errores=[];
     const H={...stockHeaders};
     // Si falta alguna columna en la tabla, se reintenta sin ella
     const limpiar=(filas,t)=>{ const m=t.match(/'([a-z_]+)' column/); if(!m)return null; return filas.map(f=>{const {[m[1]]:_,...r}=f;return r;}); };
     try{
       if(cambiados.length){
+        cambiados.forEach(x=>{ if(!esUUID(x.id)) x.id=nuevoIdStock(); });   // ids viejos que la base no acepta
         let filas=cambiados.map(stockAFila); let r, t="";
         for(let i=0;i<4;i++){
           r=await fetch(`${SUPABASE_URL}/rest/v1/stock`,{method:"POST",headers:{...H,Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(filas)});
@@ -906,7 +910,7 @@ function AgregarStock({onSave,onBack,tiendas,destino}){
               <button onClick={()=>setCantidad(q=>q+1)} style={{...sBtn(C.dark),width:48,height:48,borderRadius:12,fontSize:24,padding:0,display:"flex",alignItems:"center",justifyContent:"center"}}>+</button>
             </div>
           </div>}
-          {canSave&&<button onClick={()=>onSave({id:Date.now().toString(),tipo,bodega,categoria:tipo==="joyeria"?"Joyería":categoria,producto,colorBase,estampado:"-",colorAcento:tipo==="joyeria"?"-":colorAcento,foto,cantidad,ubicacion:bodega,fechaIngreso:new Date()})} style={{...sBtn(C.purple,true),padding:"18px",fontSize:17,borderRadius:16}}>
+          {canSave&&<button onClick={()=>onSave({id:nuevoIdStock(),tipo,bodega,categoria:tipo==="joyeria"?"Joyería":categoria,producto,colorBase,estampado:"-",colorAcento:tipo==="joyeria"?"-":colorAcento,foto,cantidad,ubicacion:bodega,fechaIngreso:new Date()})} style={{...sBtn(C.purple,true),padding:"18px",fontSize:17,borderRadius:16}}>
             ✓ Guardar en {bodega||"bodega"}
           </button>}
         </>}
@@ -1053,14 +1057,14 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
     const item={tipo:esJoy?"joyeria":"ropa",categoria:esJoy?"":cat,producto:prod,colorBase:color,estampado:"-",colorAcento:esJoy?"-":(acento||"-"),foto:null};
     const existe=base.find(s=>mismoArticulo(s,item))||base.find(s=>s.producto===prod&&s.colorBase===color&&(s.colorAcento||"-")===item.colorAcento);
     if(existe){ setVal(existe.id,val(existe)+n); }
-    else{ const ya=nuevos.findIndex(x=>mismoArticulo(x,item)); if(ya>=0)setNuevos(p=>p.map((x,i)=>i===ya?{...x,cantidad:x.cantidad+n}:x)); else setNuevos(p=>[...p,{...item,id:`${Date.now()}-${p.length}`,cantidad:n,ubicacion:ubic,fechaIngreso:new Date()}]); }
+    else{ const ya=nuevos.findIndex(x=>mismoArticulo(x,item)); if(ya>=0)setNuevos(p=>p.map((x,i)=>i===ya?{...x,cantidad:x.cantidad+n}:x)); else setNuevos(p=>[...p,{...item,id:nuevoIdStock(),cantidad:n,ubicacion:ubic,fechaIngreso:new Date()}]); }
     setColor(""); setAcento(""); setCant("1"); setEstado(null);
   };
   const guardar=async()=>{
     if(!nCambios)return;
     setEstado("guardando");
     const resumen=[...cambios.map(s=>`${descArticulo(s)}: ${s.cantidad} → ${draft[s.id]}`),...nuevos.map(s=>`${descArticulo(s)}: nuevo ${s.cantidad}`),...cambiosR.map(c=>`${c.producto} (sin color): ${filaSurt(c.producto)?.cantidad||0} → ${rapido[c.producto]}`)];
-    const nuevosR=cambiosR.filter(c=>!filaSurt(c.producto)).map((c,k)=>({id:`${Date.now()}-r${k}`,tipo:c.tipo,categoria:c.tipo==="joyeria"?"":c.categoria,producto:c.producto,colorBase:SURTIDO,estampado:"-",colorAcento:"-",foto:null,cantidad:rapido[c.producto],ubicacion:ubic,fechaIngreso:new Date()}));
+    const nuevosR=cambiosR.filter(c=>!filaSurt(c.producto)).map((c,k)=>({id:nuevoIdStock(),tipo:c.tipo,categoria:c.tipo==="joyeria"?"":c.categoria,producto:c.producto,colorBase:SURTIDO,estampado:"-",colorAcento:"-",foto:null,cantidad:rapido[c.producto],ubicacion:ubic,fechaIngreso:new Date()}));
     const snap=allStock; stockDb.silencio=true;
     const ok=await setAllStock(prev=>[...prev.map(s=>{ if(s.ubicacion!==ubic)return s; if(draft[s.id]!==undefined)return {...s,cantidad:draft[s.id]}; if(s.colorBase===SURTIDO&&rapido[s.producto]!==undefined)return {...s,cantidad:rapido[s.producto]}; return s; }),...nuevos,...nuevosR].filter(s=>s.cantidad>0));
     stockDb.silencio=false;
@@ -1162,7 +1166,7 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
         orig.cantidad-=cant;
         const dest=u.find(s=>s.ubicacion===tienda&&mismoArticulo(s,orig));
         if(dest)dest.cantidad+=cant;
-        else u.push({...orig,id:`${Date.now()}-${k}`,cantidad:cant,ubicacion:tienda,fechaIngreso:new Date()});
+        else u.push({...orig,id:nuevoIdStock(),cantidad:cant,ubicacion:tienda,fechaIngreso:new Date()});
       });
       return u.filter(s=>s.cantidad>0);
     });
@@ -1366,7 +1370,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
         if(idx>=0){
           const orig=updated[idx];
           updated[idx]={...orig,cantidad:orig.cantidad-cant};
-          if(cant>0)updated.push({...orig,id:Date.now().toString()+id,cantidad:cant,ubicacion:tienda});
+          if(cant>0)updated.push({...orig,id:nuevoIdStock(),cantidad:cant,ubicacion:tienda});
         }
       });
       return updated.filter(s=>s.cantidad>0);
@@ -1382,7 +1386,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
         if(idx>=0){
           const orig=updated[idx];
           updated[idx]={...orig,cantidad:orig.cantidad-cant};
-          if(cant>0)updated.push({...orig,id:Date.now().toString()+id,cantidad:cant,ubicacion:hacia});
+          if(cant>0)updated.push({...orig,id:nuevoIdStock(),cantidad:cant,ubicacion:hacia});
         }
       });
       return updated.filter(s=>s.cantidad>0);
