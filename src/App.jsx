@@ -83,7 +83,7 @@ const ventasApi = {
   },
   // Reposición: primero la lista liviana (sin fotos), después las fotos en grupos pequeños
   async ventasTienda(tienda,desde){
-    const r=await ventasApi.cargar(`&tienda=eq.${encodeURIComponent(tienda)}`);
+    const r=await ventasApi.cargar(tienda===TODAS?"":`&tienda=eq.${encodeURIComponent(tienda)}`);
     if(r===null)return null;
     return r.filter(v=>{const f=fechaVenta(v);return f&&f>=desde;}).sort((a,b)=>(b.id||0)-(a.id||0));
   },
@@ -1175,6 +1175,7 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
 }
 
 // ─── REPOSICIÓN: qué llevar a cada tienda, con las fotos de los estampados vendidos ───
+const TODAS="Todas las tiendas";
 function Reposicion({tiendas,allStock}){
   const [tienda,setTienda]=useState(tiendas[0]||"");
   const [dias,setDias]=useState(7);
@@ -1182,7 +1183,8 @@ function Reposicion({tiendas,allStock}){
   const [ventas,setVentas]=useState(null);
   const [error,setError]=useState("");
   const [grande,setGrande]=useState(null);
-  const desde=(()=>{ if(desdeTxt)return new Date(desdeTxt+"T00:00:00"); const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-(dias-1)); return d; })();
+  const todas=tienda===TODAS;
+  const desde=(()=>{ if(desdeTxt)return new Date(desdeTxt+"T00:00:00"); if(dias>=9999)return new Date(2020,0,1); const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-(dias-1)); return d; })();
   const desdeKey=desde.getTime();
   const [fotos,setFotos]=useState({});
   const [faltanFotos,setFaltanFotos]=useState(0);
@@ -1220,9 +1222,10 @@ function Reposicion({tiendas,allStock}){
     <div style={sCard()}>
       <div style={{fontSize:16,fontWeight:800,marginBottom:4}}>🚚 ¿Qué llevar a la tienda?</div>
       <div style={{fontSize:13,color:C.muted,marginBottom:12}}>Todo lo que se vendió en la tienda, con la foto de cada estampado, para reponer.</div>
-      <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>{tiendas.map(t=><TagBtn key={t} label={t} active={tienda===t} color={C.dark} bgActive="#EEF4F1" onClick={()=>setTienda(t)}/>)}</div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>{[...tiendas,TODAS].map(t=><TagBtn key={t} label={t===TODAS?"🌎 Todas (para análisis)":t} active={tienda===t} color={C.dark} bgActive="#EEF4F1" onClick={()=>setTienda(t)}/>)}</div>
+      {todas&&<div style={{fontSize:12,color:C.muted,marginBottom:10,lineHeight:1.5}}>📸 Informe de estampados: todo lo vendido en todas las tiendas. Guárdalo como PDF y súbelo a Claude para analizar qué estampados y colores se venden más.</div>}
       <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:6}}>Vendido en</div>
-      <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>{[[1,"Hoy"],[3,"Últimos 3 días"],[7,"Última semana"],[14,"2 semanas"],[30,"Último mes"]].map(([d,l])=><TagBtn key={d} label={l} active={!desdeTxt&&dias===d} onClick={()=>{setDesdeTxt("");setDias(d);}}/>)}</div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>{[[1,"Hoy"],[3,"Últimos 3 días"],[7,"Última semana"],[14,"2 semanas"],[30,"Último mes"],[9999,"Toda la temporada"]].map(([d,l])=><TagBtn key={d} label={l} active={!desdeTxt&&dias===d} onClick={()=>{setDesdeTxt("");setDias(d);}}/>)}</div>
       <div style={{fontSize:12,color:C.muted,marginBottom:4}}>…o desde mi última visita:</div>
       <input type="date" style={{...sInput,padding:"10px 12px"}} value={desdeTxt} onChange={e=>setDesdeTxt(e.target.value)}/>
     </div>
@@ -1231,9 +1234,9 @@ function Reposicion({tiendas,allStock}){
       {error&&<div style={{...sCard(),color:C.red,fontSize:14}}>{error}</div>}
       {faltanFotos>0&&<div style={{...sCard(),color:C.gold,fontSize:13}}>No se pudieron cargar {faltanFotos} fotos (señal débil). Vuelve a tocar la tienda para reintentar.</div>}
       <div style={sCard({background:C.dark})}>
-        <div style={{fontSize:12,color:"rgba(255,255,255,0.6)",textTransform:"uppercase",fontWeight:700}}>Para llevar a {tienda}</div>
+        <div style={{fontSize:12,color:"rgba(255,255,255,0.6)",textTransform:"uppercase",fontWeight:700}}>{todas?"Vendido en todas las tiendas":`Para llevar a ${tienda}`}</div>
         <div style={{fontSize:26,fontWeight:900,color:C.white}}>{total} {total===1?"artículo":"artículos"}</div>
-        <div style={{fontSize:13,color:"rgba(255,255,255,0.7)"}}>Vendidos desde el {desde.toLocaleDateString("es-CL",{day:"numeric",month:"long"})} · {grupos.length} modelos</div>
+        <div style={{fontSize:13,color:"rgba(255,255,255,0.7)"}}>{dias>=9999&&!desdeTxt?"Toda la temporada":`Vendidos desde el ${desde.toLocaleDateString("es-CL",{day:"numeric",month:"long"})}`} · {grupos.length} modelos</div>
         {total>0&&<button onClick={()=>window.print()} style={{...sBtn(C.gold),marginTop:12,padding:"10px 14px",fontSize:14}}>🖨️ Imprimir o guardar PDF</button>}
       </div>
       {total===0&&!error&&<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:14}}>No hay ventas en {tienda} en ese período.</div>}
@@ -1243,10 +1246,10 @@ function Reposicion({tiendas,allStock}){
             <div style={{minWidth:0}}><div style={{fontSize:15,fontWeight:800}}>{g.producto}</div><div style={{fontSize:13,color:C.muted}}>{g.colorBase} · {g.categoria}</div></div>
             <div style={{textAlign:"right",flexShrink:0}}><div style={{fontSize:22,fontWeight:900,color:C.orange}}>{g.ventas.length}</div><div style={{fontSize:10,color:C.muted,textTransform:"uppercase",fontWeight:700}}>vendidos</div></div>
           </div>
-          <div style={{fontSize:12,marginBottom:10,color:C.muted}}>Quedan en {tienda}: <b style={{color:C.text}}>{t}</b> · En bodega: <b style={{color:b>0?C.green:C.red}}>{b}</b>{b===0?" (hay que comprar)":""}</div>
+          {!todas&&<div style={{fontSize:12,marginBottom:10,color:C.muted}}>Quedan en {tienda}: <b style={{color:C.text}}>{t}</b> · En bodega: <b style={{color:b>0?C.green:C.red}}>{b}</b>{b===0?" (hay que comprar)":""}</div>}
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
             {g.ventas.map((v0,j)=>{ const cargada=v0.id in fotos; const v={...v0,foto:fotos[v0.id]||v0.foto}; return v.foto
-              ?<div key={j} onClick={()=>setGrande(v)} style={{cursor:"pointer"}}><img src={v.foto} alt="" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:10,display:"block"}}/><div style={{fontSize:10,color:C.muted,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{v.colorAcento&&v.colorAcento!=="-"?v.colorAcento+" · ":""}{fechaVenta(v)?fechaVenta(v).toLocaleDateString("es-CL",{day:"numeric",month:"short"}):""}</div></div>
+              ?<div key={j} onClick={()=>setGrande(v)} style={{cursor:"pointer"}}><img src={v.foto} alt="" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:10,display:"block"}}/><div style={{fontSize:10,color:C.muted,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{todas?v.tienda+" · ":""}{v.colorAcento&&v.colorAcento!=="-"?v.colorAcento+" · ":""}{fechaVenta(v)?fechaVenta(v).toLocaleDateString("es-CL",{day:"numeric",month:"short"}):""}</div></div>
               :<div key={j} style={{aspectRatio:"1",borderRadius:10,background:"#F0EDE8",display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:C.muted,textAlign:"center",padding:4}}>{cargada||faltanFotos?"Sin foto":"Cargando…"}</div>;})}
           </div>
         </div>
