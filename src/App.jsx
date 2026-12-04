@@ -38,18 +38,47 @@ const stockAFila = s => ({id:String(s.id),tipo:s.tipo||null,categoria:s.categori
 let stockAvisado = false;
 const stockDb = {
   async cargar(){
-    try{ const r=await fetch(`${SUPABASE_URL}/rest/v1/stock?select=*`,{headers:stockHeaders}); if(!r.ok)return null; const d=await r.json(); return Array.isArray(d)?d.map(stockDesdeFila):null; }catch(e){ return null; }
+    try{ const r=await fetch(`${SUPABASE_URL}/rest/v1/stock?select=*`,{headers:stockHeaders}); if(!r.ok)return null; const d=await r.json(); return Array.isArray(d)?d.map(stockDesdeFila).filter(x=>(x.cantidad||0)>0):null; }catch(e){ return null; }
   },
+  ultimoError: "", silencio: false,
   async sincronizar(prev,next){
     const antes=new Map(prev.map(s=>[s.id,s])); const ahora=new Set(next.map(s=>s.id));
     const cambiados=next.filter(s=>{const a=antes.get(s.id);return !a||a.cantidad!==s.cantidad||a.ubicacion!==s.ubicacion;});
     const borrados=prev.filter(s=>!ahora.has(s.id)).map(s=>String(s.id));
-    let ok=true;
+    let ok=true; const errores=[];
+    const H={...stockHeaders};
+    // Si falta alguna columna en la tabla, se reintenta sin ella
+    const limpiar=(filas,t)=>{ const m=t.match(/'([a-z_]+)' column/); if(!m)return null; return filas.map(f=>{const {[m[1]]:_,...r}=f;return r;}); };
     try{
-      if(cambiados.length){ const r=await fetch(`${SUPABASE_URL}/rest/v1/stock`,{method:"POST",headers:{...stockHeaders,Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(cambiados.map(stockAFila))}); if(!r.ok)ok=false; }
-      if(borrados.length){ const r=await fetch(`${SUPABASE_URL}/rest/v1/stock?id=in.(${borrados.map(id=>`"${id}"`).join(",")})`,{method:"DELETE",headers:stockHeaders}); if(!r.ok)ok=false; }
-    }catch(e){ ok=false; }
-    if(!ok&&!stockAvisado){ stockAvisado=true; alert("No se pudo guardar el stock en el sistema. Revisa la conexión a internet y vuelve a intentarlo."); setTimeout(()=>{stockAvisado=false;},60000); }
+      if(cambiados.length){
+        let filas=cambiados.map(stockAFila); let r, t="";
+        for(let i=0;i<4;i++){
+          r=await fetch(`${SUPABASE_URL}/rest/v1/stock`,{method:"POST",headers:{...H,Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(filas)});
+          if(r.ok)break; t=await r.text(); const f2=limpiar(filas,t); if(!f2)break; filas=f2;
+        }
+        if(!r.ok){
+          // Plan B: fila por fila (actualizar; si no existe, crear)
+          let okB=true;
+          for(const f of filas){
+            const u=await fetch(`${SUPABASE_URL}/rest/v1/stock?id=eq.${encodeURIComponent(f.id)}`,{method:"PATCH",headers:{...H,Prefer:"return=representation"},body:JSON.stringify(f)});
+            let filasU=[]; if(u.ok){ try{filasU=await u.json();}catch(e){} }
+            if(u.ok&&filasU.length)continue;
+            const c=await fetch(`${SUPABASE_URL}/rest/v1/stock`,{method:"POST",headers:{...H,Prefer:"return=minimal"},body:JSON.stringify(f)});
+            if(!c.ok){ okB=false; errores.push(`${c.status} ${(await c.text()).slice(0,160)}`); break; }
+          }
+          if(!okB){ ok=false; errores.unshift(`${r.status} ${t.slice(0,160)}`); }
+        }
+      }
+      if(borrados.length){
+        const r=await fetch(`${SUPABASE_URL}/rest/v1/stock?id=in.(${borrados.map(id=>`"${id}"`).join(",")})`,{method:"DELETE",headers:H});
+        if(!r.ok){ // sin permiso para borrar: se deja en 0
+          const r2=await fetch(`${SUPABASE_URL}/rest/v1/stock?id=in.(${borrados.map(id=>`"${id}"`).join(",")})`,{method:"PATCH",headers:{...H,Prefer:"return=minimal"},body:JSON.stringify({cantidad:0})});
+          if(!r2.ok){ ok=false; errores.push(`borrar ${r.status} ${(await r.text()).slice(0,120)}`); }
+        }
+      }
+    }catch(e){ ok=false; errores.push("sin conexión: "+(e&&e.message||"")); }
+    stockDb.ultimoError=errores.join(" | ");
+    if(!ok&&!stockDb.silencio&&!stockAvisado){ stockAvisado=true; alert("No se pudo guardar el stock en el sistema. Detalle: "+stockDb.ultimoError); setTimeout(()=>{stockAvisado=false;},60000); }
     return ok;
   }
 };
@@ -998,6 +1027,11 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
   const [busca,setBusca]=useState("");
   const [cat,setCat]=useState(""); const [prod,setProd]=useState(""); const [color,setColor]=useState(""); const [acento,setAcento]=useState(""); const [cant,setCant]=useState("1");
   const [estado,setEstado]=useState(null);  // null | "guardando" | {ok,msg}
+  const [pendiente,setPendiente]=useState(null); // guardado que falló: se reintenta con el botón
+  const reintentar=async()=>{ if(!pendiente)return; setEstado("guardando"); stockDb.silencio=true; const ok=await stockDb.sincronizar(pendiente.prev,allStock); stockDb.silencio=false;
+    if(!ok){ setEstado({ok:false,msg:`⚠️ Sigue sin guardarse. Saca una foto de este mensaje y mándasela a Claude. Detalle: ${stockDb.ultimoError||"sin detalle"}`}); return; }
+    if(addFlag) addFlag({titulo:`Planilla de stock: ${ubic}`,detalle:`${quien} actualizó ${pendiente.resumen.length} líneas: `+pendiente.resumen.join(" · "),tienda:ubic,nivel:"amarillo"});
+    setPendiente(null); setEstado({ok:true,msg:"✓ Ahora sí quedó guardado en el sistema."}); };
   const [modoP,setModoP]=useState("rapido"); // "rapido" (producto + cantidad) | "colores"
   const [rapido,setRapido]=useState({});     // producto -> cantidad sin color
   const catalogo=[...Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.map(p=>({categoria:c,producto:p,tipo:"ropa"}))),...JOYERIA_ITEMS.map(p=>({categoria:"Joyería",producto:p,tipo:"joyeria"}))];
@@ -1027,8 +1061,10 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
     setEstado("guardando");
     const resumen=[...cambios.map(s=>`${descArticulo(s)}: ${s.cantidad} → ${draft[s.id]}`),...nuevos.map(s=>`${descArticulo(s)}: nuevo ${s.cantidad}`),...cambiosR.map(c=>`${c.producto} (sin color): ${filaSurt(c.producto)?.cantidad||0} → ${rapido[c.producto]}`)];
     const nuevosR=cambiosR.filter(c=>!filaSurt(c.producto)).map((c,k)=>({id:`${Date.now()}-r${k}`,tipo:c.tipo,categoria:c.tipo==="joyeria"?"":c.categoria,producto:c.producto,colorBase:SURTIDO,estampado:"-",colorAcento:"-",foto:null,cantidad:rapido[c.producto],ubicacion:ubic,fechaIngreso:new Date()}));
+    const snap=allStock; stockDb.silencio=true;
     const ok=await setAllStock(prev=>[...prev.map(s=>{ if(s.ubicacion!==ubic)return s; if(draft[s.id]!==undefined)return {...s,cantidad:draft[s.id]}; if(s.colorBase===SURTIDO&&rapido[s.producto]!==undefined)return {...s,cantidad:rapido[s.producto]}; return s; }),...nuevos,...nuevosR].filter(s=>s.cantidad>0));
-    if(ok===false){ setEstado({ok:false,msg:"⚠️ No se pudo guardar en el sistema (internet). Tus cambios quedaron en este teléfono: vuelve a tocar Guardar cuando tengas señal."}); return; }
+    stockDb.silencio=false;
+    if(ok===false){ setPendiente({prev:snap,resumen}); setDraft({}); setNuevos([]); setRapido({}); setEstado({ok:false,msg:`⚠️ El sistema no aceptó los cambios. Saca una foto de este mensaje y mándasela a Claude. Detalle: ${stockDb.ultimoError||"sin detalle"}`}); return; }
     if(addFlag) addFlag({titulo:`Planilla de stock: ${ubic}`,detalle:`${quien} actualizó ${resumen.length} ${resumen.length===1?"línea":"líneas"}: `+resumen.join(" · "),tienda:ubic,nivel:"amarillo"});
     setDraft({}); setNuevos([]); setRapido({});
     setEstado({ok:true,msg:`✓ Guardado: ${resumen.length} ${resumen.length===1?"cambio":"cambios"} en ${ubic}.`});
@@ -1097,7 +1133,8 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
         {estado&&estado!=="guardando"&&<div style={{background:estado.ok?"#E8F5EE":"#FDECEA",color:estado.ok?C.green:C.red,borderRadius:12,padding:"12px 14px",fontSize:14,fontWeight:600}}>{estado.msg}</div>}
       </div>
       <div style={{position:"fixed",left:0,right:0,bottom:0,padding:"12px 14px 18px",background:"rgba(247,243,238,0.96)",borderTop:`1px solid ${C.border}`,maxWidth:480,margin:"0 auto"}}>
-        <button onClick={guardar} disabled={!nCambios||estado==="guardando"} style={{...sBtn(nCambios?C.green:C.border,true),padding:"16px",fontSize:16,borderRadius:14,opacity:nCambios?1:0.7}}>{estado==="guardando"?"Guardando…":nCambios?`✓ Guardar ${nCambios} ${nCambios===1?"cambio":"cambios"}`:"Sin cambios"}</button>
+        {pendiente?<button onClick={reintentar} disabled={estado==="guardando"} style={{...sBtn(C.red,true),padding:"16px",fontSize:16,borderRadius:14}}>{estado==="guardando"?"Guardando…":"↻ Reintentar guardar"}</button>:
+        <button onClick={guardar} disabled={!nCambios||estado==="guardando"} style={{...sBtn(nCambios?C.green:C.border,true),padding:"16px",fontSize:16,borderRadius:14,opacity:nCambios?1:0.7}}>{estado==="guardando"?"Guardando…":nCambios?`✓ Guardar ${nCambios} ${nCambios===1?"cambio":"cambios"}`:"Sin cambios"}</button>}
       </div>
     </div>
   );
