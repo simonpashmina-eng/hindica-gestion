@@ -50,6 +50,7 @@ const stockDb = {
       if(borrados.length){ const r=await fetch(`${SUPABASE_URL}/rest/v1/stock?id=in.(${borrados.map(id=>`"${id}"`).join(",")})`,{method:"DELETE",headers:stockHeaders}); if(!r.ok)ok=false; }
     }catch(e){ ok=false; }
     if(!ok&&!stockAvisado){ stockAvisado=true; alert("No se pudo guardar el stock en el sistema. Revisa la conexión a internet y vuelve a intentarlo."); setTimeout(()=>{stockAvisado=false;},60000); }
+    return ok;
   }
 };
 // ── Configuración guardada: vendedoras, tiendas/ferias, PIN de la dueña ──
@@ -987,6 +988,92 @@ function FilaArticulo({item,derecha}){
   );
 }
 
+// ─── PLANILLA DE STOCK: ver y corregir todo de una vez, como una hoja de Excel ───
+function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,onBack}){
+  const [ubic,setUbic]=useState(inicial||ubicaciones[0]);
+  const base=allStock.filter(s=>s.ubicacion===ubic);
+  const [draft,setDraft]=useState({});      // id -> cantidad nueva
+  const [nuevos,setNuevos]=useState([]);    // filas agregadas
+  const [busca,setBusca]=useState("");
+  const [cat,setCat]=useState(""); const [prod,setProd]=useState(""); const [color,setColor]=useState(""); const [acento,setAcento]=useState(""); const [cant,setCant]=useState("1");
+  const [estado,setEstado]=useState(null);  // null | "guardando" | {ok,msg}
+  const cambiarUbic=u=>{ if(Object.keys(draft).length||nuevos.length){ if(!window.confirm("Tienes cambios sin guardar. ¿Descartarlos?"))return; } setDraft({});setNuevos([]);setEstado(null);setUbic(u); };
+  const esJoy=cat==="Joyería";
+  const productos=cat?(esJoy?JOYERIA_ITEMS:(ROPA_ITEMS[cat]||[])):[];
+  const val=s=>draft[s.id]!==undefined?draft[s.id]:s.cantidad;
+  const setVal=(id,v)=>setDraft(p=>({...p,[id]:Math.max(0,Number.isFinite(v)?v:0)}));
+  const filas=[...base].sort((a,b)=>(a.categoria||"Joyería").localeCompare(b.categoria||"Joyería")||(a.producto||"").localeCompare(b.producto||"")||(a.colorBase||"").localeCompare(b.colorBase||""))
+    .filter(s=>!busca||`${s.producto} ${s.colorBase} ${s.colorAcento||""} ${s.categoria||""}`.toLowerCase().includes(busca.toLowerCase()));
+  const cambios=base.filter(s=>draft[s.id]!==undefined&&draft[s.id]!==s.cantidad);
+  const nCambios=cambios.length+nuevos.length;
+  const agregar=()=>{
+    const n=Number(cant)||0; if(!cat||!prod||!color||n<=0)return;
+    const item={tipo:esJoy?"joyeria":"ropa",categoria:esJoy?"":cat,producto:prod,colorBase:color,estampado:"-",colorAcento:esJoy?"-":(acento||"-"),foto:null};
+    const existe=base.find(s=>mismoArticulo(s,item))||base.find(s=>s.producto===prod&&s.colorBase===color&&(s.colorAcento||"-")===item.colorAcento);
+    if(existe){ setVal(existe.id,val(existe)+n); }
+    else{ const ya=nuevos.findIndex(x=>mismoArticulo(x,item)); if(ya>=0)setNuevos(p=>p.map((x,i)=>i===ya?{...x,cantidad:x.cantidad+n}:x)); else setNuevos(p=>[...p,{...item,id:`${Date.now()}-${p.length}`,cantidad:n,ubicacion:ubic,fechaIngreso:new Date()}]); }
+    setColor(""); setAcento(""); setCant("1"); setEstado(null);
+  };
+  const guardar=async()=>{
+    if(!nCambios)return;
+    setEstado("guardando");
+    const resumen=[...cambios.map(s=>`${descArticulo(s)}: ${s.cantidad} → ${draft[s.id]}`),...nuevos.map(s=>`${descArticulo(s)}: nuevo ${s.cantidad}`)];
+    const ok=await setAllStock(prev=>[...prev.map(s=>s.ubicacion===ubic&&draft[s.id]!==undefined?{...s,cantidad:draft[s.id]}:s),...nuevos].filter(s=>s.cantidad>0));
+    if(ok===false){ setEstado({ok:false,msg:"⚠️ No se pudo guardar en el sistema (internet). Tus cambios quedaron en este teléfono: vuelve a tocar Guardar cuando tengas señal."}); return; }
+    if(addFlag) addFlag({titulo:`Planilla de stock: ${ubic}`,detalle:`${quien} actualizó ${resumen.length} ${resumen.length===1?"línea":"líneas"}: `+resumen.join(" · "),tienda:ubic,nivel:"amarillo"});
+    setDraft({}); setNuevos([]);
+    setEstado({ok:true,msg:`✓ Guardado: ${resumen.length} ${resumen.length===1?"cambio":"cambios"} en ${ubic}.`});
+  };
+  const sel={...sInput,padding:"10px 8px",fontSize:14,minWidth:0};
+  const total=filas.reduce((a,s)=>a+val(s),0)+nuevos.reduce((a,s)=>a+s.cantidad,0);
+  const cel={width:34,height:34,borderRadius:8,border:"none",fontSize:18,cursor:"pointer",fontFamily:"inherit",padding:0};
+  const Fila=({s,nuevo})=>{ const v=nuevo?s.cantidad:val(s); const cambio=!nuevo&&v!==s.cantidad; return(
+    <div style={{display:"flex",alignItems:"center",gap:6,padding:"7px 10px",borderBottom:`1px solid ${C.border}`,background:nuevo?"#E8F5EE":cambio?"#FFF4E5":C.white}}>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:13,fontWeight:700,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.producto}</div>
+        <div style={{fontSize:11,color:C.muted}}>{s.colorBase}{s.colorAcento&&s.colorAcento!=="-"?` / ${s.colorAcento}`:""}{nuevo?" · nuevo":cambio?` · antes ${s.cantidad}`:""}</div>
+      </div>
+      {nuevo?<><div style={{fontSize:17,fontWeight:900,width:44,textAlign:"center"}}>{v}</div><button onClick={()=>setNuevos(p=>p.filter(x=>x.id!==s.id))} style={{...cel,background:C.border,fontSize:13}}>✕</button></>
+      :<><button onClick={()=>setVal(s.id,v-1)} style={{...cel,background:C.border}}>−</button>
+        <input type="number" inputMode="numeric" value={v} onChange={e=>setVal(s.id,parseInt(e.target.value||"0",10))} onFocus={e=>e.target.select()} style={{width:46,height:34,textAlign:"center",fontSize:17,fontWeight:900,border:`1.5px solid ${cambio?C.orange:C.border}`,borderRadius:8,fontFamily:"inherit",padding:0,background:C.white,color:C.text}}/>
+        <button onClick={()=>setVal(s.id,v+1)} style={{...cel,background:C.dark,color:C.white}}>+</button></>}
+    </div>);};
+  let ultCat=null;
+  return(
+    <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:110}}>
+      <Header title="📝 Planilla de stock" subtitle={ubic} color={C.dark} onBack={()=>{ if(nCambios&&!window.confirm("Tienes cambios sin guardar. ¿Salir sin guardar?"))return; onBack(); }}/>
+      <div style={{padding:"16px 14px 0"}}>
+        {ubicaciones.length>1&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12}}>{ubicaciones.map(u=><TagBtn key={u} label={u} active={ubic===u} color={C.dark} bgActive="#EEF4F1" onClick={()=>cambiarUbic(u)}/>)}</div>}
+        <div style={sCard({padding:12})}>
+          <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>➕ Agregar artículo</div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+            <select style={sel} value={cat} onChange={e=>{setCat(e.target.value);setProd("");}}><option value="">Categoría…</option>{[...Object.keys(ROPA_ITEMS),"Joyería"].map(c=><option key={c}>{c}</option>)}</select>
+            <select style={sel} value={prod} onChange={e=>setProd(e.target.value)} disabled={!cat}><option value="">Producto…</option>{productos.map(p=><option key={p}>{p}</option>)}</select>
+            <select style={sel} value={color} onChange={e=>setColor(e.target.value)}><option value="">Color…</option>{COLORES.map(c=><option key={c}>{c}</option>)}</select>
+            {!esJoy?<select style={sel} value={acento} onChange={e=>setAcento(e.target.value)}><option value="">Acento (opcional)</option>{COLORES.map(c=><option key={c}>{c}</option>)}</select>:<div/>}
+          </div>
+          <div style={{display:"flex",gap:6,marginTop:6}}>
+            <input type="number" inputMode="numeric" style={{...sel,width:80,flex:"none",textAlign:"center"}} value={cant} onChange={e=>setCant(e.target.value)} onFocus={e=>e.target.select()}/>
+            <button onClick={agregar} disabled={!cat||!prod||!color} style={{...sBtn(cat&&prod&&color?C.green:C.border),flex:1,padding:"10px",fontSize:15,opacity:cat&&prod&&color?1:0.6}}>+ Agregar</button>
+          </div>
+          <div style={{fontSize:11,color:C.muted,marginTop:6}}>La categoría y el producto quedan elegidos: así cargas varios colores seguidos.</div>
+        </div>
+        <input style={{...sInput,marginBottom:10}} placeholder="🔍 Buscar en la planilla…" value={busca} onChange={e=>setBusca(e.target.value)}/>
+        <div style={{fontSize:12,color:C.muted,marginBottom:6,fontWeight:600}}>{total} unidades · {filas.length+nuevos.length} líneas · toca el número para escribirlo</div>
+        <div style={{borderRadius:12,overflow:"hidden",border:`1px solid ${C.border}`,marginBottom:12}}>
+          {nuevos.map(s=><div key={s.id}>{Fila({s,nuevo:true})}</div>)}
+          {filas.map(s=>{ const c=s.categoria||(s.tipo==="joyeria"?"Joyería":"Otros"); const h=c!==ultCat; ultCat=c; return(<div key={s.id}>{h&&<div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",letterSpacing:"1px"}}>{c}</div>}{Fila({s})}</div>);})}
+          {filas.length+nuevos.length===0&&<div style={{padding:24,textAlign:"center",fontSize:13,color:C.muted,background:C.white}}>{busca?"Nada coincide con la búsqueda.":`No hay stock en ${ubic}. Agrega artículos arriba.`}</div>}
+        </div>
+        {estado&&estado!=="guardando"&&<div style={{background:estado.ok?"#E8F5EE":"#FDECEA",color:estado.ok?C.green:C.red,borderRadius:12,padding:"12px 14px",fontSize:14,fontWeight:600}}>{estado.msg}</div>}
+      </div>
+      <div style={{position:"fixed",left:0,right:0,bottom:0,padding:"12px 14px 18px",background:"rgba(247,243,238,0.96)",borderTop:`1px solid ${C.border}`,maxWidth:480,margin:"0 auto"}}>
+        <button onClick={guardar} disabled={!nCambios||estado==="guardando"} style={{...sBtn(nCambios?C.green:C.border,true),padding:"16px",fontSize:16,borderRadius:14,opacity:nCambios?1:0.7}}>{estado==="guardando"?"Guardando…":nCambios?`✓ Guardar ${nCambios} ${nCambios===1?"cambio":"cambios"}`:"Sin cambios"}</button>
+      </div>
+    </div>
+  );
+}
+
 function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
   const [modo,setModo]=useState("ver");
   const [filtro,setFiltro]=useState("todo");
@@ -1028,6 +1115,7 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
     volver();
   };
 
+  if(modo==="planilla")return <PlanillaStock ubicaciones={[tienda]} inicial={tienda} quien={seller} allStock={allStock} setAllStock={setAllStock} addFlag={addFlag} onBack={()=>setModo("ver")}/>;
   if(modo==="nuevo")return <AgregarStock destino={tienda} onBack={()=>setModo("recibir")} onSave={item=>{
     setAllStock(prev=>[...prev,{...item,ubicacion:tienda}]);
     addFlag({titulo:"Artículo nuevo ingresado en tienda",detalle:`${seller} ingresó ${item.cantidad} × ${descArticulo(item)} directo en ${tienda} (no venía de bodega en el sistema). Revisa el stock de bodega.`,tienda,nivel:"amarillo"});
@@ -1068,6 +1156,8 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
     <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}>
       <Header title={`Stock · ${tienda}`} onBack={onBack}/>
       <div style={{padding:"20px 20px 0"}}>
+        <button onClick={()=>{setMsg("");setModo("planilla");}} style={{...sBtn(C.orange,true),borderRadius:14,padding:"16px",fontSize:16,marginBottom:10}}>📝 Abrir planilla de stock</button>
+        <div style={{fontSize:12,color:C.muted,textAlign:"center",marginBottom:12}}>Ve todo tu stock y corrige o agrega lo que quieras, como en Excel.</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16}}>
           <button onClick={()=>{setMsg("");setModo("recibir");}} style={{...sBtn(C.green,true),borderRadius:12,padding:"14px 8px",fontSize:13,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}><span style={{fontSize:20}}>📥</span>Recibir stock</button>
           <button onClick={empezarConteo} style={{...sBtn(C.dark,true),borderRadius:12,padding:"14px 8px",fontSize:13,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}><span style={{fontSize:20}}>🔢</span>Contar stock</button>
@@ -1165,7 +1255,7 @@ function Reposicion({tiendas,allStock}){
   </>);
 }
 
-function PanelDuena({cfg,recargar,embajadoras=[],setEmbajadoras,params=PARAMS_DEFAULT,guardarParams,allSales,allFlags,allStock,setAllStock,vendedoras,setVendedoras,duenaPin,setDuenaPin,tiendas,setTiendas,ferias,setFerias,quizStats,onBack}){
+function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,params=PARAMS_DEFAULT,guardarParams,allSales,allFlags,allStock,setAllStock,vendedoras,setVendedoras,duenaPin,setDuenaPin,tiendas,setTiendas,ferias,setFerias,quizStats,onBack}){
   const [tab,setTab]=useState("hoy");
   const [subScreen,setSubScreen]=useState("");
   const [newNombre,setNewNombre]=useState("");
@@ -1235,6 +1325,7 @@ function PanelDuena({cfg,recargar,embajadoras=[],setEmbajadoras,params=PARAMS_DE
   const resP=resumenVentas(ventasP);
   const porVendedora=[...new Set(ventasP.map(s=>s.vendedora).filter(Boolean))].map(n=>({n,...resumenVentas(ventasP.filter(s=>s.vendedora===n))})).sort((a,b)=>b.total-a.total);
 
+  if(subScreen==="planilla")return<PlanillaStock ubicaciones={[...BODEGAS,...tiendas]} inicial={BODEGAS[0]} quien="La dueña" allStock={allStock} setAllStock={setAllStock} onBack={()=>setSubScreen("")}/>;
   if(subScreen==="addStock")return<AgregarStock onSave={handleAddStock} onBack={()=>setSubScreen("")} tiendas={tiendas}/>;
   if(subScreen==="enviar")return<EnviarATienda allStock={allStock} tiendas={tiendas} onSend={handleEnviar} onBack={()=>setSubScreen("")}/>;
   if(subScreen==="transferir")return<TransferirBodega allStock={allStock} onTransfer={handleTransferir} onBack={()=>setSubScreen("")}/>;
@@ -1248,7 +1339,7 @@ function PanelDuena({cfg,recargar,embajadoras=[],setEmbajadoras,params=PARAMS_DE
         <div style={{display:"flex",gap:10,marginBottom:16}}>
           <div style={{flex:1,background:"rgba(255,255,255,0.1)",borderRadius:14,padding:"14px"}}><div style={{fontSize:10,color:"rgba(255,255,255,0.45)",textTransform:"uppercase"}}>Ventas {nombrePeriodo}</div><div style={{fontSize:26,fontWeight:900,color:C.white,marginTop:4}}>{ventasP.length}</div></div>
           <div style={{flex:2,background:"rgba(255,255,255,0.1)",borderRadius:14,padding:"14px"}}><div style={{fontSize:10,color:"rgba(255,255,255,0.45)",textTransform:"uppercase"}}>Total {nombrePeriodo}</div><div style={{fontSize:22,fontWeight:800,color:C.gold,marginTop:4}}>{fmt(totalHoy)}</div></div>
-          <div style={{background:allFlags.length>0?C.red:"rgba(255,255,255,0.1)",borderRadius:14,padding:"14px 16px",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}><div style={{fontSize:10,color:"rgba(255,255,255,0.6)",textTransform:"uppercase"}}>Alertas</div><div style={{fontSize:26,fontWeight:900,color:C.white}}>{allFlags.length}</div></div>
+          <div onClick={()=>setTab("alertas")} style={{background:allFlags.length>0?C.red:"rgba(255,255,255,0.1)",borderRadius:14,padding:"14px 16px",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",cursor:"pointer"}}><div style={{fontSize:10,color:"rgba(255,255,255,0.6)",textTransform:"uppercase"}}>Alertas</div><div style={{fontSize:26,fontWeight:900,color:C.white}}>{allFlags.length}</div></div>
         </div>
         <button onClick={async()=>{setActualizando(true);await recargar();setActualizando(false);}} style={{width:"100%",marginBottom:8,padding:"8px",borderRadius:10,border:"1px solid rgba(255,255,255,0.25)",background:"transparent",color:"rgba(255,255,255,0.85)",fontFamily:"inherit",fontSize:13,fontWeight:600,cursor:"pointer"}}>{actualizando?"Actualizando…":"↻ Actualizar ventas"}</button>
         <div style={{display:"flex",gap:6,marginBottom:14}}>
@@ -1272,11 +1363,22 @@ function PanelDuena({cfg,recargar,embajadoras=[],setEmbajadoras,params=PARAMS_DE
           {byPago.length>0&&<div style={sCard()}><div style={{fontSize:16,fontWeight:800,marginBottom:14}}>Por medio de pago</div>{byPago.map(p=>(<div key={p.id} style={{display:"flex",justifyContent:"space-between",padding:"10px 0",borderBottom:`1px solid ${C.border}`}}><div>{p.icon} {p.label} <span style={{color:C.muted,fontSize:12}}>({p.count})</span></div><div style={{fontWeight:700}}>{fmt(p.total)}</div></div>))}</div>}
         </>}
 
-        {tab==="alertas"&&<>{allFlags.length===0?<div style={{...sCard(),textAlign:"center",padding:40}}><div style={{fontSize:40,marginBottom:12}}>✅</div><div style={{fontSize:16,fontWeight:700,color:C.green}}>¡Todo en orden!</div></div>:allFlags.map((flag,i)=>(<div key={i} style={{...sCard(),borderLeft:`4px solid ${flag.nivel==="rojo"?C.red:C.gold}`}}><div style={{fontSize:14,fontWeight:800,color:flag.nivel==="rojo"?C.red:C.gold}}>{flag.nivel==="rojo"?"🔴":"🟡"} {flag.titulo}</div><div style={{fontSize:13,color:C.muted,marginTop:4}}>{flag.detalle}</div><div style={{fontSize:11,color:C.muted,marginTop:6}}>{flag.tienda} · {fmtTime(flag.hora)}</div></div>))}</>}
+        {tab==="alertas"&&<>{allFlags.length===0?<div style={{...sCard(),textAlign:"center",padding:40}}><div style={{fontSize:40,marginBottom:12}}>✅</div><div style={{fontSize:16,fontWeight:700,color:C.green}}>¡Todo en orden!</div></div>:<>
+          <button onClick={()=>marcarAlertas(allFlags)} style={{...sBtn(C.dark,true),padding:"12px",fontSize:14,marginBottom:12}}>✓ Marcar todas como vistas ({allFlags.length})</button>
+          {[...allFlags].reverse().map((flag,i)=>{ const h=flag.hora||flag.created_at; return(<div key={flag.id||i} style={{...sCard(),borderLeft:`4px solid ${flag.nivel==="rojo"?C.red:C.gold}`}}>
+            <div style={{fontSize:14,fontWeight:800,color:flag.nivel==="rojo"?C.red:C.gold}}>{flag.nivel==="rojo"?"🔴":"🟡"} {flag.titulo}</div>
+            <div style={{fontSize:13,color:C.muted,marginTop:4,lineHeight:1.5}}>{flag.detalle}</div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8,gap:8}}>
+              <div style={{fontSize:11,color:C.muted}}>{flag.tienda}{h?` · ${fmtDate(new Date(h))} ${fmtTime(new Date(h))}`:""}</div>
+              <button onClick={()=>marcarAlertas([flag])} style={{...btnMini(C.green),flexShrink:0}}>✓ Visto</button>
+            </div>
+          </div>);})}
+        </>}</>}
 
         {tab==="ventas"&&<><BuscarTicket/>{ventasP.length===0?<div style={{...sCard(),textAlign:"center",padding:40}}><div style={{fontSize:13,color:C.muted}}>Aún no hay ventas {nombrePeriodo}.</div></div>:ventasP.map((sale,i)=>(<div key={i} style={sCard({padding:14})}><div style={{display:"flex",gap:12,alignItems:"center"}}>{sale.foto&&<img src={sale.foto} alt="" style={{width:60,height:60,borderRadius:10,objectFit:"cover",flexShrink:0}}/>}<div style={{flex:1}}><div style={{fontSize:14,fontWeight:800}}>{sale.producto}</div><div style={{fontSize:12,color:C.muted}}>{(sale.colorBase||sale.color_base)}{sale.estampado&&sale.estampado!=="-"?` · ${sale.estampado}`:""}</div><div style={{fontSize:11,color:C.muted}}>{sale.tienda} · {sale.vendedora} · {fechaVenta(sale)?fmtTime(fechaVenta(sale)):""}{sale.ticket?` · ${sale.ticket}`:""}{(sale.codigo_embajadora||sale.codigoEmbajadora)?` · 💎${sale.codigo_embajadora||sale.codigoEmbajadora}`:""}</div></div><div style={{textAlign:"right",flexShrink:0}}><div style={{fontSize:15,fontWeight:800}}>{fmt(sale.precio)}</div><div style={{fontSize:11,color:C.muted}}>{MEDIOS_PAGO.find(p=>p.id===(sale.pago||sale.medio_pago))?.label}</div></div></div></div>))}</>}
 
         {tab==="inventario"&&<>
+          <button onClick={()=>setSubScreen("planilla")} style={{...sBtn(C.orange,true),borderRadius:14,padding:"14px",fontSize:15,marginBottom:10}}>📝 Planilla de stock (bodegas y tiendas)</button>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:16}}>
             <button onClick={()=>setSubScreen("addStock")} style={{...sBtn(C.purple,true),borderRadius:12,padding:"14px 8px",fontSize:12,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}><span style={{fontSize:20}}>📦</span>Agregar</button>
             <button onClick={()=>setSubScreen("enviar")} style={{...sBtn(C.green,true),borderRadius:12,padding:"14px 8px",fontSize:12,display:"flex",flexDirection:"column",alignItems:"center",gap:4}}><span style={{fontSize:20}}>🚚</span>Enviar</button>
@@ -2386,7 +2488,7 @@ export default function HindicaApp(){
     const prev = stockRef.current;
     const next = typeof fn === "function" ? fn(prev) : fn;
     stockRef.current = next; _setAllStock(next);
-    stockDb.sincronizar(prev, next);
+    return stockDb.sincronizar(prev, next);
   };
   const recargarVentas = async () => {
     try{
@@ -2525,10 +2627,15 @@ export default function HindicaApp(){
     async guardarPinDuena(pin){ try{ await cfgApi.guardarClave("duena_pin",pin); }catch(e){} },
   };
 
+  const marcarAlertas=async lista=>{
+    setAllFlags(p=>p.filter(f=>!lista.includes(f)));
+    const ids=lista.map(f=>f.id).filter(Boolean);
+    if(ids.length){ try{ await cfgApi.actualizar("alertas",`id=in.(${ids.join(",")})`,{vista:true}); }catch(e){} }
+  };
   const addFlag=async f=>{
     const flag={...f,hora:new Date()};
     setAllFlags(p=>[...p,flag]);
-    try{await db.insert("alertas",{titulo:f.titulo,detalle:f.detalle,tienda:f.tienda,nivel:f.nivel});}catch(e){}
+    try{ const r=await db.insert("alertas",{titulo:f.titulo,detalle:f.detalle,tienda:f.tienda,nivel:f.nivel}); const row=Array.isArray(r)?r[0]:r; if(row&&row.id)setAllFlags(p=>p.map(x=>x===flag?{...x,id:row.id,created_at:row.created_at}:x)); }catch(e){}
   };
 
   const checksDue=(()=>{
@@ -2549,7 +2656,7 @@ export default function HindicaApp(){
   if(mode==="duena_login")return W(<LoginDuena duenaPin={duenaPin} onPinGuardado={setDuenaPin} onSuccess={()=>setMode("duena")} onBack={()=>setMode("selector")}/>);
   if(mode==="duena")return W(<PanelDuena cfg={{...cfg,guardarCodigoAcceso,ofertas,
       async agregarOferta(o){ try{ const f=await cfgApi.insertar("ofertas_socias",{...o,activa:true}); setOfertas(p=>[...p,f]); return {ok:true,msg:`✓ Oferta creada: ${o.producto} a ${fmt(o.precio)} para socias.`}; }catch(e){ return {ok:false,msg:"No se pudo guardar. ¿Corriste el código de Supabase?"}; } },
-      async activarOferta(o,activa){ try{ await cfgApi.actualizar("ofertas_socias",`id=eq.${o.id}`,{activa}); setOfertas(p=>p.map(x=>x.id===o.id?{...x,activa}:x)); return {ok:true,msg:activa?"✓ Oferta activada.":"Oferta desactivada."}; }catch(e){ return {ok:false,msg:"No se pudo guardar."}; } }}} embajadoras={embajadoras} setEmbajadoras={setEmbajadoras} params={params} guardarParams={guardarParams} recargar={async()=>{await recargarVentas();await recargarStock();await cargarEmbajadoras();}} allSales={allSales} allFlags={allFlags} allStock={allStock} setAllStock={setAllStock} vendedoras={vendedoras} setVendedoras={setVendedoras} duenaPin={duenaPin} setDuenaPin={setDuenaPin} tiendas={tiendas} setTiendas={setTiendas} ferias={ferias} setFerias={setFerias} quizStats={quizStats} onBack={()=>setMode("selector")}/>);
+      async activarOferta(o,activa){ try{ await cfgApi.actualizar("ofertas_socias",`id=eq.${o.id}`,{activa}); setOfertas(p=>p.map(x=>x.id===o.id?{...x,activa}:x)); return {ok:true,msg:activa?"✓ Oferta activada.":"Oferta desactivada."}; }catch(e){ return {ok:false,msg:"No se pudo guardar."}; } }}} marcarAlertas={marcarAlertas} embajadoras={embajadoras} setEmbajadoras={setEmbajadoras} params={params} guardarParams={guardarParams} recargar={async()=>{await recargarVentas();await recargarStock();await cargarEmbajadoras();}} allSales={allSales} allFlags={allFlags} allStock={allStock} setAllStock={setAllStock} vendedoras={vendedoras} setVendedoras={setVendedoras} duenaPin={duenaPin} setDuenaPin={setDuenaPin} tiendas={tiendas} setTiendas={setTiendas} ferias={ferias} setFerias={setFerias} quizStats={quizStats} onBack={()=>setMode("selector")}/>);
 
   if(screen==="login")return W(
     <div style={{minHeight:"100vh",background:C.dark,fontFamily:"system-ui,-apple-system,sans-serif"}}>
