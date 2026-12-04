@@ -147,6 +147,7 @@ const TIENDAS_DEFAULT   = ["Maitencillo","Papudo","Reñaca"];
 const DUENA_PIN_DEFAULT = "1234";
 const VENDEDORAS_DEFAULT= [{nombre:"Vendedora 1",pin:"1234"},{nombre:"Vendedora 2",pin:"1234"}];
 const BODEGAS           = ["Bodega Parcela","Bodega Santiago"];
+const SURTIDO = "Surtido";   // stock cargado sin color (carga rápida)
 const JOYERIA_ITEMS     = ["Aros","Collar","Pulsera","Anillo","Tobillera"];
 const ROPA_ITEMS = {
   "Faldas":["Falda larga envolvente","Falda gitana","Falda corta envolvente","Falda corta elástica"],
@@ -997,7 +998,14 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
   const [busca,setBusca]=useState("");
   const [cat,setCat]=useState(""); const [prod,setProd]=useState(""); const [color,setColor]=useState(""); const [acento,setAcento]=useState(""); const [cant,setCant]=useState("1");
   const [estado,setEstado]=useState(null);  // null | "guardando" | {ok,msg}
-  const cambiarUbic=u=>{ if(Object.keys(draft).length||nuevos.length){ if(!window.confirm("Tienes cambios sin guardar. ¿Descartarlos?"))return; } setDraft({});setNuevos([]);setEstado(null);setUbic(u); };
+  const [modoP,setModoP]=useState("rapido"); // "rapido" (producto + cantidad) | "colores"
+  const [rapido,setRapido]=useState({});     // producto -> cantidad sin color
+  const catalogo=[...Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.map(p=>({categoria:c,producto:p,tipo:"ropa"}))),...JOYERIA_ITEMS.map(p=>({categoria:"Joyería",producto:p,tipo:"joyeria"}))];
+  const filaSurt=p=>base.find(s=>s.producto===p&&s.colorBase===SURTIDO);
+  const valR=p=>rapido[p]!==undefined?rapido[p]:(filaSurt(p)?.cantidad||0);
+  const conColor=p=>base.filter(s=>s.producto===p&&s.colorBase!==SURTIDO).reduce((a,s)=>a+(draft[s.id]!==undefined?draft[s.id]:s.cantidad),0);
+  const cambiosR=catalogo.filter(c=>rapido[c.producto]!==undefined&&rapido[c.producto]!==(filaSurt(c.producto)?.cantidad||0));
+  const cambiarUbic=u=>{ if(Object.keys(draft).length||nuevos.length||Object.keys(rapido).length){ if(!window.confirm("Tienes cambios sin guardar. ¿Descartarlos?"))return; } setDraft({});setNuevos([]);setRapido({});setEstado(null);setUbic(u); };
   const esJoy=cat==="Joyería";
   const productos=cat?(esJoy?JOYERIA_ITEMS:(ROPA_ITEMS[cat]||[])):[];
   const val=s=>draft[s.id]!==undefined?draft[s.id]:s.cantidad;
@@ -1005,7 +1013,7 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
   const filas=[...base].sort((a,b)=>(a.categoria||"Joyería").localeCompare(b.categoria||"Joyería")||(a.producto||"").localeCompare(b.producto||"")||(a.colorBase||"").localeCompare(b.colorBase||""))
     .filter(s=>!busca||`${s.producto} ${s.colorBase} ${s.colorAcento||""} ${s.categoria||""}`.toLowerCase().includes(busca.toLowerCase()));
   const cambios=base.filter(s=>draft[s.id]!==undefined&&draft[s.id]!==s.cantidad);
-  const nCambios=cambios.length+nuevos.length;
+  const nCambios=cambios.length+nuevos.length+cambiosR.length;
   const agregar=()=>{
     const n=Number(cant)||0; if(!cat||!prod||!color||n<=0)return;
     const item={tipo:esJoy?"joyeria":"ropa",categoria:esJoy?"":cat,producto:prod,colorBase:color,estampado:"-",colorAcento:esJoy?"-":(acento||"-"),foto:null};
@@ -1017,11 +1025,12 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
   const guardar=async()=>{
     if(!nCambios)return;
     setEstado("guardando");
-    const resumen=[...cambios.map(s=>`${descArticulo(s)}: ${s.cantidad} → ${draft[s.id]}`),...nuevos.map(s=>`${descArticulo(s)}: nuevo ${s.cantidad}`)];
-    const ok=await setAllStock(prev=>[...prev.map(s=>s.ubicacion===ubic&&draft[s.id]!==undefined?{...s,cantidad:draft[s.id]}:s),...nuevos].filter(s=>s.cantidad>0));
+    const resumen=[...cambios.map(s=>`${descArticulo(s)}: ${s.cantidad} → ${draft[s.id]}`),...nuevos.map(s=>`${descArticulo(s)}: nuevo ${s.cantidad}`),...cambiosR.map(c=>`${c.producto} (sin color): ${filaSurt(c.producto)?.cantidad||0} → ${rapido[c.producto]}`)];
+    const nuevosR=cambiosR.filter(c=>!filaSurt(c.producto)).map((c,k)=>({id:`${Date.now()}-r${k}`,tipo:c.tipo,categoria:c.tipo==="joyeria"?"":c.categoria,producto:c.producto,colorBase:SURTIDO,estampado:"-",colorAcento:"-",foto:null,cantidad:rapido[c.producto],ubicacion:ubic,fechaIngreso:new Date()}));
+    const ok=await setAllStock(prev=>[...prev.map(s=>{ if(s.ubicacion!==ubic)return s; if(draft[s.id]!==undefined)return {...s,cantidad:draft[s.id]}; if(s.colorBase===SURTIDO&&rapido[s.producto]!==undefined)return {...s,cantidad:rapido[s.producto]}; return s; }),...nuevos,...nuevosR].filter(s=>s.cantidad>0));
     if(ok===false){ setEstado({ok:false,msg:"⚠️ No se pudo guardar en el sistema (internet). Tus cambios quedaron en este teléfono: vuelve a tocar Guardar cuando tengas señal."}); return; }
     if(addFlag) addFlag({titulo:`Planilla de stock: ${ubic}`,detalle:`${quien} actualizó ${resumen.length} ${resumen.length===1?"línea":"líneas"}: `+resumen.join(" · "),tienda:ubic,nivel:"amarillo"});
-    setDraft({}); setNuevos([]);
+    setDraft({}); setNuevos([]); setRapido({});
     setEstado({ok:true,msg:`✓ Guardado: ${resumen.length} ${resumen.length===1?"cambio":"cambios"} en ${ubic}.`});
   };
   const sel={...sInput,padding:"10px 8px",fontSize:14,minWidth:0};
@@ -1044,6 +1053,25 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
       <Header title="📝 Planilla de stock" subtitle={ubic} color={C.dark} onBack={()=>{ if(nCambios&&!window.confirm("Tienes cambios sin guardar. ¿Salir sin guardar?"))return; onBack(); }}/>
       <div style={{padding:"16px 14px 0"}}>
         {ubicaciones.length>1&&<div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12}}>{ubicaciones.map(u=><TagBtn key={u} label={u} active={ubic===u} color={C.dark} bgActive="#EEF4F1" onClick={()=>cambiarUbic(u)}/>)}</div>}
+        <div style={{display:"flex",gap:6,marginBottom:12}}>
+          {[["rapido","⚡ Rápido: producto y cantidad"],["colores","🎨 Con colores"]].map(([id,l])=>(<button key={id} onClick={()=>setModoP(id)} style={{flex:1,padding:"10px 6px",borderRadius:10,border:`2px solid ${modoP===id?C.orange:C.border}`,background:modoP===id?C.orange:C.white,color:modoP===id?C.white:C.text,fontFamily:"inherit",fontSize:13,fontWeight:700,cursor:"pointer"}}>{l}</button>))}
+        </div>
+        {modoP==="rapido"&&<>
+          <div style={{fontSize:12,color:C.muted,marginBottom:8,lineHeight:1.5}}>Escribe cuántas hay de cada producto, sin separar por color. Deja en 0 lo que no hay.</div>
+          <input style={{...sInput,marginBottom:10}} placeholder="🔍 Buscar producto…" value={busca} onChange={e=>setBusca(e.target.value)}/>
+          <div style={{borderRadius:12,overflow:"hidden",border:`1px solid ${C.border}`,marginBottom:12}}>
+            {(()=>{ let uc=null; return catalogo.filter(c=>!busca||c.producto.toLowerCase().includes(busca.toLowerCase())).map(c=>{ const h=c.categoria!==uc; uc=c.categoria; const v=valR(c.producto); const antes=filaSurt(c.producto)?.cantidad||0; const camb=rapido[c.producto]!==undefined&&v!==antes; const cc=conColor(c.producto); return(<div key={c.producto}>
+              {h&&<div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",letterSpacing:"1px"}}>{c.categoria}</div>}
+              <div style={{display:"flex",alignItems:"center",gap:6,padding:"7px 10px",borderBottom:`1px solid ${C.border}`,background:camb?"#FFF4E5":C.white}}>
+                <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700}}>{c.producto}</div>{(cc>0||camb)&&<div style={{fontSize:11,color:C.muted}}>{camb?`antes ${antes}`:""}{camb&&cc>0?" · ":""}{cc>0?`+ ${cc} cargados con color`:""}</div>}</div>
+                <button onClick={()=>setRapido(p=>({...p,[c.producto]:Math.max(0,v-1)}))} style={{...cel,background:C.border}}>−</button>
+                <input type="number" inputMode="numeric" value={v} onChange={e=>{const n=parseInt(e.target.value||"0",10);setRapido(p=>({...p,[c.producto]:Math.max(0,Number.isFinite(n)?n:0)}));}} onFocus={e=>e.target.select()} style={{width:46,height:34,textAlign:"center",fontSize:17,fontWeight:900,border:`1.5px solid ${camb?C.orange:C.border}`,borderRadius:8,fontFamily:"inherit",padding:0,background:C.white,color:C.text}}/>
+                <button onClick={()=>setRapido(p=>({...p,[c.producto]:v+1}))} style={{...cel,background:C.dark,color:C.white}}>+</button>
+              </div>
+            </div>);}); })()}
+          </div>
+        </>}
+        {modoP==="colores"&&<>
         <div style={sCard({padding:12})}>
           <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>➕ Agregar artículo</div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
@@ -1065,6 +1093,7 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
           {filas.map(s=>{ const c=s.categoria||(s.tipo==="joyeria"?"Joyería":"Otros"); const h=c!==ultCat; ultCat=c; return(<div key={s.id}>{h&&<div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",letterSpacing:"1px"}}>{c}</div>}{Fila({s})}</div>);})}
           {filas.length+nuevos.length===0&&<div style={{padding:24,textAlign:"center",fontSize:13,color:C.muted,background:C.white}}>{busca?"Nada coincide con la búsqueda.":`No hay stock en ${ubic}. Agrega artículos arriba.`}</div>}
         </div>
+        </>}
         {estado&&estado!=="guardando"&&<div style={{background:estado.ok?"#E8F5EE":"#FDECEA",color:estado.ok?C.green:C.red,borderRadius:12,padding:"12px 14px",fontSize:14,fontWeight:600}}>{estado.msg}</div>}
       </div>
       <div style={{position:"fixed",left:0,right:0,bottom:0,padding:"12px 14px 18px",background:"rgba(247,243,238,0.96)",borderTop:`1px solid ${C.border}`,maxWidth:480,margin:"0 auto"}}>
@@ -1210,8 +1239,8 @@ function Reposicion({tiendas,allStock}){
     return ()=>{vivo=false;};
   },[tienda,desdeKey]); // eslint-disable-line
   const grupos=(()=>{ const m=new Map(); (ventas||[]).forEach(v=>{ const k=`${v.categoria||""}|${v.producto}|${v.colorBase||""}`; if(!m.has(k))m.set(k,{categoria:v.categoria,producto:v.producto,colorBase:v.colorBase,ventas:[]}); m.get(k).ventas.push(v); }); return [...m.values()].sort((a,b)=>b.ventas.length-a.ventas.length||(a.producto||"").localeCompare(b.producto||"")); })();
-  const enBodega=g=>allStock.filter(i=>BODEGAS.includes(i.ubicacion)&&i.producto===g.producto&&i.colorBase===g.colorBase).reduce((a,i)=>a+(i.cantidad||0),0);
-  const enTienda=g=>allStock.filter(i=>i.ubicacion===tienda&&i.producto===g.producto&&i.colorBase===g.colorBase).reduce((a,i)=>a+(i.cantidad||0),0);
+  const enBodega=g=>allStock.filter(i=>BODEGAS.includes(i.ubicacion)&&i.producto===g.producto&&(i.colorBase===g.colorBase||i.colorBase===SURTIDO)).reduce((a,i)=>a+(i.cantidad||0),0);
+  const enTienda=g=>allStock.filter(i=>i.ubicacion===tienda&&i.producto===g.producto&&(i.colorBase===g.colorBase||i.colorBase===SURTIDO)).reduce((a,i)=>a+(i.cantidad||0),0);
   const total=(ventas||[]).length;
   return(<>
     {grande&&<div onClick={()=>setGrande(null)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",zIndex:50,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:16}}>
@@ -2680,7 +2709,7 @@ export default function HindicaApp(){
     const ticket=compra?compra.ticket:nuevoTicket(tienda);
     const {_socia,_descuentoPct,...venta}=s; const v={...venta,ticket};
     setSales(p=>[...p,v]);setAllSales(p=>[...p,v]);
-    setAllStock(prev=>{const u=[...prev];const idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&i.colorBase===v.colorBase&&i.cantidad>0);if(idx>=0)u[idx]={...u[idx],cantidad:u[idx].cantidad-1};return u;});
+    setAllStock(prev=>{const u=[...prev];let idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&i.colorBase===v.colorBase&&i.cantidad>0);if(idx<0)idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&i.colorBase===SURTIDO&&i.cantidad>0);if(idx>=0)u[idx]={...u[idx],cantidad:u[idx].cantidad-1};return u;});
     setCompra({ticket,socia:_socia||null,descuento:_descuentoPct||0,pago:v.pago,codigo:v.codigoEmbajadora||"",items:[...(compra?compra.items:[]),v]});
     setScreen("compraLista");
     const ok=await ventasApi.guardar({cliente_id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,turno_id:turnoId,vendedora:v.vendedora,tienda:v.tienda,categoria:v.categoria,producto:v.producto,color_base:v.colorBase,estampado:v.estampado,color_acento:v.colorAcento,foto:v.foto,precio:v.precio,medio_pago:v.pago,hora:v.hora,ticket,codigo_embajadora:v.codigoEmbajadora||null,descuento:v.descuentoClub?String(v.descuentoClub):null,numero_socia:v.numeroSocia||null});
