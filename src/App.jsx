@@ -151,10 +151,10 @@ const SURTIDO = "Surtido";   // stock cargado sin color (carga rápida)
 const JOYERIA_ITEMS     = ["Aros","Collar","Pulsera","Anillo","Tobillera"];
 const ROPA_ITEMS = {
   "Faldas":["Falda larga envolvente","Falda gitana","Falda corta envolvente","Falda corta elástica"],
-  "Tops":["Top cuello V manga larga","Top cuello V manga corta","Top amarrado manga larga","Top amarrado manga corta","Top elástico","Top reversible"],
+  "Tops":["Top cuello V manga larga","Top cuello V manga corta","Bolero manga larga","Bolero manga corta","Top elástico","Top reversible"],
   "Pantalones":["Pantalón"],
   "Vestidos":["Vestido largo envolvente","Vestido corto envolvente","Vestido Chile corto","Vestido Chile largo","Vestido Una corto","Vestido Una largo"],
-  "Accesorios":["Scrunchie ⭐","Pareo"],
+  "Accesorios":["Scrunchie ⭐","Scrunchie sencillo","Pareo","Bolsa de seda"],
 };
 const COLORES    = ["Azul","Rojo","Verde","Morado","Naranja","Rosa","Amarillo","Negro","Blanco","Tierra","Turquesa","Café"];
 const ESTAMPADOS = ["Indiana","Floral","Geométrico","Mandala","Abstracto","Tropical","Étnico","Boho","Liso"];
