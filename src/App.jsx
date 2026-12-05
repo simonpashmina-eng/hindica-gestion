@@ -2721,6 +2721,28 @@ export default function HindicaApp(){
       setAcceso(guardado&&guardado.toLowerCase()===real.toLowerCase()?"ok":"pedir");
     })();
   },[]);
+  const cargarVentasTurno=async(sv,tv,inicio,tid)=>{
+    await ventasApi.reintentar();
+    const desde=new Date(inicio); desde.setMinutes(desde.getMinutes()-5);
+    const r=await ventasApi.cargar(`&vendedora=eq.${encodeURIComponent(sv)}&tienda=eq.${encodeURIComponent(tv)}`);
+    const delTurno=(r||[]).filter(x=>{const f=fechaVenta(x);return tid?x.turno_id===tid||(f&&f>=desde):(f&&f>=desde);});
+    const pend=ventasApi.pendientes().filter(x=>x.vendedora===sv&&x.tienda===tv).map(ventaLocal);
+    setSales([...delTurno,...pend].map(x=>({...x,hora:fechaVenta(x)||x.hora})));
+  };
+  // Turno abierto hoy en el sistema (por si se cerró la app, se borró el teléfono o se usa otro teléfono)
+  const [turnoEncontrado,setTurnoEncontrado]=useState(null);
+  const buscarTurnoAbierto=async(t,sv)=>{
+    try{ const hoy=new Date(); hoy.setHours(0,0,0,0);
+      const r=await fetch(`${SUPABASE_URL}/rest/v1/turnos?select=*&vendedora=eq.${encodeURIComponent(sv)}&tienda=eq.${encodeURIComponent(t)}&hora_apertura=gte.${encodeURIComponent(hoy.toISOString())}&order=id.desc&limit=1`,{headers:stockHeaders});
+      if(!r.ok)return null; const d=await r.json(); const row=Array.isArray(d)&&d[0]; if(!row||row.cerrado)return null;
+      const {foto_apertura,foto_tablero_apertura,...liviano}=row; return liviano;
+    }catch(e){ return null; }
+  };
+  const retomarTurno=row=>{
+    const inicio=new Date(row.hora_apertura);
+    setTurnoId(row.id); setOpening({fondo:Number(row.fondo_caja)||0,insumos:row.insumos_faltantes,notas:row.notas_apertura}); setShiftStart(inicio); setCashMovements([]);
+    setScreen("shift"); cargarVentasTurno(seller,tienda,inicio,row.id);
+  };
   // Si la página se recargó en medio de un turno, retomarlo donde estaba
   useEffect(()=>{
     const t=turnoGuardado.leer();
@@ -2729,14 +2751,7 @@ export default function HindicaApp(){
     setOpening(t.opening||{}); setTurnoId(t.turnoId||null); setCashMovements(t.cashMovements||[]);
     if(t.lastCheck)setLastCheck(new Date(t.lastCheck));
     setScreen("shift");
-    (async()=>{
-      await ventasApi.reintentar();
-      const desde=new Date(t.shiftStart); desde.setMinutes(desde.getMinutes()-5);
-      const r=await ventasApi.cargar(`&vendedora=eq.${encodeURIComponent(t.seller)}&tienda=eq.${encodeURIComponent(t.tienda)}`);
-      const delTurno=(r||[]).filter(x=>{const f=fechaVenta(x);return t.turnoId?x.turno_id===t.turnoId||(f&&f>=desde):(f&&f>=desde);});
-      const pend=ventasApi.pendientes().filter(x=>x.vendedora===t.seller&&x.tienda===t.tienda).map(ventaLocal);
-      setSales([...delTurno,...pend].map(x=>({...x,hora:fechaVenta(x)||x.hora})));
-    })();
+    cargarVentasTurno(t.seller,t.tienda,t.shiftStart,t.turnoId);
   },[]); // eslint-disable-line
   const turnoActivo=mode==="vendedora"&&["shift","newSale","compraLista","embajadoras","cambios","chequeo","salidaCaja","insumos","verStock","cierre"].includes(screen);
   useEffect(()=>{
@@ -2824,10 +2839,18 @@ export default function HindicaApp(){
         <div style={{fontSize:44,fontWeight:900,color:C.white,letterSpacing:"8px"}}>HINDICA</div>
         <div style={{width:40,height:3,background:C.orange,margin:"14px auto"}}/>
       </div>
-      <LoginVendedora vendedoras={vendedoras} tiendas={tiendas} onStart={(t,s)=>{setTienda(t);setSeller(s);setShiftStart(new Date());setScreen("principios");}}/>
+      <LoginVendedora vendedoras={vendedoras} tiendas={tiendas} onStart={async(t,s)=>{setTienda(t);setSeller(s);setShiftStart(new Date());const row=await buscarTurnoAbierto(t,s);if(row){setTurnoEncontrado(row);setScreen("retomar");}else setScreen("principios");}}/>
     </div>
   );
 
+  if(screen==="retomar"&&turnoEncontrado)return W(
+    <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",display:"flex",flexDirection:"column",justifyContent:"center",padding:24}}>
+      <div style={{textAlign:"center",marginBottom:24}}><div style={{fontSize:48}}>⚡</div><div style={{fontSize:24,fontWeight:900,marginTop:8}}>¡Hola, {seller}!</div>
+        <div style={{fontSize:15,color:C.muted,marginTop:8,lineHeight:1.5}}>Ya abriste tu turno hoy en {tienda} a las {fmtTime(new Date(turnoEncontrado.hora_apertura))}</div></div>
+      <button onClick={()=>retomarTurno(turnoEncontrado)} style={{...sBtn(C.orange,true),padding:"20px",fontSize:18,borderRadius:16,marginBottom:12}}>▶️ Continuar mi turno</button>
+      <div style={{fontSize:13,color:C.muted,textAlign:"center",marginBottom:20}}>Vuelves directo a tus ventas, sin repetir la apertura.</div>
+      <button onClick={()=>{setTurnoEncontrado(null);setScreen("principios");}} style={{background:"none",border:`1.5px solid ${C.border}`,borderRadius:12,padding:"12px",fontSize:14,color:C.muted,cursor:"pointer",fontFamily:"inherit"}}>Es un turno nuevo: abrir de nuevo</button>
+    </div>);
   if(screen==="principios")return W(<PrincipiosDiarios seller={seller} onComplete={()=>setScreen("quiz")}/>);
   if(screen==="quiz")return W(<QuizDiario seller={seller} historial={quizStats.filter(s=>s.vendedora===seller)} onComplete={resultados=>{setQuizStats(p=>[...p,...resultados.map(r=>({...r,vendedora:seller,fecha:new Date()}))]);setScreen("opening");}}/>);
   if(screen==="opening")return W(<Apertura tienda={tienda} seller={seller} onComplete={async data=>{setOpening(data);setScreen("shift");if(data.insumos)addFlag({titulo:"Insumos faltantes en apertura",detalle:data.insumos,tienda,nivel:"amarillo"});try{const r=await db.insert("turnos",{vendedora:seller,tienda,fondo_caja:data.fondo,foto_apertura:data.fotoTienda,foto_tablero_apertura:data.fotoTablero,insumos_faltantes:data.insumos,notas_apertura:data.notas,hora_apertura:data.hora});if(r&&r[0])setTurnoId(r[0].id);}catch(e){}}}/>);
@@ -2849,6 +2872,6 @@ export default function HindicaApp(){
   if(screen==="salidaCaja")return W(<SalidaCaja seller={seller} onSave={m=>{setCashMovements(p=>[...p,m]);addFlag({titulo:"Salida de caja",detalle:`${seller} retiró ${fmt(m.monto)}: ${m.motivo}`,tienda,nivel:"amarillo"});setScreen("shift");}} onBack={()=>setScreen("shift")}/>);
   if(screen==="insumos")return W(<ReporteInsumos seller={seller} tienda={tienda} onSave={r=>{addFlag({titulo:"Insumos faltantes",detalle:r.items,tienda,nivel:"rojo"});setScreen("shift");}} onBack={()=>setScreen("shift")}/>);
   if(screen==="verStock")return W(<StockTienda tienda={tienda} seller={seller} allStock={allStock} setAllStock={setAllStock} addFlag={addFlag} onBack={()=>setScreen("shift")}/>);
-  if(screen==="cierre")return W(<Cierre tienda={tienda} seller={seller} sales={sales} cashMovements={cashMovements} fondo={opening?.fondo} onComplete={data=>{if(data.diferencia!==0)addFlag({titulo:"Diferencia en caja al cierre",detalle:`${data.diferencia<0?"Falta":"Sobra"} ${fmt(Math.abs(data.diferencia))} en ${tienda}`,tienda,nivel:"rojo"});setScreen("cerrado");}}/>);
+  if(screen==="cierre")return W(<Cierre tienda={tienda} seller={seller} sales={sales} cashMovements={cashMovements} fondo={opening?.fondo} onComplete={data=>{if(data.diferencia!==0)addFlag({titulo:"Diferencia en caja al cierre",detalle:`${data.diferencia<0?"Falta":"Sobra"} ${fmt(Math.abs(data.diferencia))} en ${tienda}`,tienda,nivel:"rojo"});setScreen("cerrado");if(turnoId){cfgApi.actualizar("turnos",`id=eq.${turnoId}`,{cerrado:true,hora_cierre:new Date().toISOString()}).catch(()=>{});}}}/>);
   if(screen==="cerrado")return W(<TurnoCerrado tienda={tienda} seller={seller} sales={sales}/>);
 }
