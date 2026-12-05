@@ -2425,7 +2425,9 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
   const socia=club.socia;
   const oferta=producto?buscarOferta(ofertas,categoria,producto,colorBase):null;
   const conOferta=!!(socia&&oferta);   // precio especial de socia; además se aplica su 5% (o 20% de bienvenida)
-  const descuento=compra?(compra.descuento||0):(socia?(socia.bienvenida_disponible?20:5):0);
+  const descSocia=compra?(compra.descuento||0):(socia?(socia.bienvenida_disponible?20:5):0);
+  const esOutletV=categoria==="Outlet";
+  const descuento=esOutletV?0:descSocia;   // el outlet no tiene descuento de socia
   const precioBase=conOferta?oferta.precio:(precio?Number(precio):0);
   const precioFinal=precioBase?Math.round(precioBase*(100-descuento)/100):0;
   const esJoy=JOYERIA_ITEMS.includes(producto);
@@ -2434,13 +2436,14 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
   const canSave=club.decidido&&producto&&foto&&(precio||conOferta)&&pago&&(!codigo||embCodigo)&&(!tieneVersion(categoria)||version!==null);
   const guardar=async()=>{
     setErrorGuardar("");
-    if(socia&&!compra){   // el descuento del Club se registra una sola vez por compra
+    // El descuento del Club se registra una sola vez por compra (y nunca por una prenda outlet)
+    if(socia&&!esOutletV&&!(compra&&compra.clubRegistrado)){
       setGuardando(true);
       const r=await clubRpc("club_compra",{p_clave:clubClave.get(),p_numero:socia.numero,p_bienvenida:descuento===20,p_tienda:clubTienda(tienda)});
       setGuardando(false);
       if(!r.ok){ setErrorGuardar(r.error||"No se pudo registrar el descuento del Club."); return; }
     }
-    onSave({hora:new Date(),vendedora:seller,tienda,categoria,producto,version:tieneVersion(categoria)?(version||""):"",colorBase:"",estampado:"-",colorAcento:"-",foto,precio:precioFinal,precioLista:precio?Number(precio):null,descuentoClub:conOferta?`oferta+${descuento}%`:descuento,pago,numeroSocia:socia?socia.numero:null,nombreSocia:socia?socia.nombre:null,codigoEmbajadora:embCodigo?embCodigo.codigo.toUpperCase():null,_socia:socia,_descuentoPct:descuento});
+    onSave({hora:new Date(),vendedora:seller,tienda,categoria,producto,version:tieneVersion(categoria)?(version||""):"",colorBase:"",estampado:"-",colorAcento:"-",foto,precio:precioFinal,precioLista:precio?Number(precio):null,descuentoClub:conOferta?`oferta+${descuento}%`:descuento,pago,numeroSocia:socia?socia.numero:null,nombreSocia:socia?socia.nombre:null,codigoEmbajadora:embCodigo?embCodigo.codigo.toUpperCase():null,_socia:socia,_descuentoPct:descSocia,_clubRegistrado:!!(socia&&(!esOutletV||(compra&&compra.clubRegistrado)))});
   };
   return(
     <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}>
@@ -2485,6 +2488,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
           {!conOferta&&<div style={{marginBottom:16}}>
             <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>{descuento?"Precio normal (de la etiqueta)":"Precio"}{categoria==="Outlet"?" · outlet $10.000":""}</div>
             <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:18,fontWeight:700,color:C.muted}}>$</span><input type="number" style={sInput} placeholder="0" value={precio} onChange={e=>setPrecio(e.target.value)}/></div>
+            {esOutletV&&socia&&<div style={{marginTop:8,fontSize:13,color:C.muted}}>🏷️ Outlet: sin descuento de socia (ni 5% ni bienvenida).</div>}
             {descuento>0&&precio&&<div style={{marginTop:10,background:"#E8F5EE",borderRadius:10,padding:"10px 14px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <div style={{fontSize:13,color:C.green,fontWeight:700}}>Club {descuento}% {descuento===20?"(bienvenida)":""}<br/><span style={{fontWeight:400}}>Descuento: {fmt(Number(precio)-precioFinal)}</span></div>
               <div style={{textAlign:"right"}}><div style={{fontSize:11,color:C.muted,textTransform:"uppercase",fontWeight:700}}>A cobrar</div><div style={{fontSize:22,fontWeight:900,color:C.green}}>{fmt(precioFinal)}</div></div>
@@ -2830,10 +2834,10 @@ export default function HindicaApp(){
   if(screen==="shift")return W(<>{avisoPendiente&&<div onClick={async()=>{await ventasApi.reintentar();if(!ventasApi.pendientes().length)setAvisoPendiente(false);}} style={{background:"#FFF1DC",color:"#8A5A12",padding:"10px 16px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>⚠️ Una venta está guardada en este teléfono y se subirá cuando haya señal. No la registres de nuevo. (Toca para reintentar)</div>}<TurnoActivo tienda={tienda} seller={seller} sales={sales} cashMovements={cashMovements} fondo={opening?.fondo} checksDue={checksDue} params={params} onEmbajadoras={()=>{setTicketEmb("");setScreen("embajadoras");}} onCambios={()=>setScreen("cambios")} onNewSale={()=>{setCompra(null);setScreen("newSale");}} onChequeo={()=>setScreen("chequeo")} onSalidaCaja={()=>setScreen("salidaCaja")} onInsumos={()=>setScreen("insumos")} onVerStock={()=>setScreen("verStock")} onCierre={()=>setScreen("cierre")}/></>);
   if(screen==="newSale")return W(<NuevaVenta ofertas={ofertas} embajadoras={embajadoras} compra={compra} seller={seller} tienda={tienda} onSave={async s=>{
     const ticket=compra?compra.ticket:nuevoTicket(tienda);
-    const {_socia,_descuentoPct,...venta}=s; const v={...venta,ticket};
+    const {_socia,_descuentoPct,_clubRegistrado,...venta}=s; const v={...venta,ticket};
     setSales(p=>[...p,v]);setAllSales(p=>[...p,v]);
     setAllStock(prev=>{const u=[...prev];const mv=i=>(i.version||"")===(v.version||"");let idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&mv(i)&&i.colorBase===v.colorBase&&i.cantidad>0);if(idx<0)idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&mv(i)&&i.colorBase===SURTIDO&&i.cantidad>0);if(idx<0)idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&i.cantidad>0);if(idx>=0)u[idx]={...u[idx],cantidad:u[idx].cantidad-1};return u;});
-    setCompra({ticket,socia:_socia||null,descuento:_descuentoPct||0,pago:v.pago,codigo:v.codigoEmbajadora||"",items:[...(compra?compra.items:[]),v]});
+    setCompra({ticket,socia:_socia||null,descuento:_descuentoPct||0,clubRegistrado:!!(_clubRegistrado||(compra&&compra.clubRegistrado)),pago:v.pago,codigo:v.codigoEmbajadora||"",items:[...(compra?compra.items:[]),v]});
     setScreen("compraLista");
     const ok=await ventasApi.guardar({cliente_id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,turno_id:turnoId,vendedora:v.vendedora,tienda:v.tienda,categoria:v.categoria,producto:v.producto,color_base:v.colorBase,estampado:v.estampado,color_acento:v.colorAcento,foto:v.foto,precio:v.precio,medio_pago:v.pago,hora:v.hora,ticket,codigo_embajadora:v.codigoEmbajadora||null,descuento:v.descuentoClub?String(v.descuentoClub):null,numero_socia:v.numeroSocia||null,version:v.version||null});
     if(!ok)setAvisoPendiente(true);}} onBack={()=>setScreen(compra?"compraLista":"shift")}/>);
