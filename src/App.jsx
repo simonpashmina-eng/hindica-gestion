@@ -33,8 +33,8 @@ const clubTienda = t => (t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").
 
 // ── Stock guardado en la base de datos (tabla "stock") ──
 const stockHeaders = {apikey:SUPABASE_KEY,Authorization:`Bearer ${SUPABASE_KEY}`,"Content-Type":"application/json"};
-const stockDesdeFila = r => ({id:r.id,tipo:r.tipo,categoria:r.categoria,producto:r.producto,colorBase:r.color_base,estampado:r.estampado,colorAcento:r.color_acento,foto:r.foto,cantidad:r.cantidad,ubicacion:r.ubicacion,fechaIngreso:r.created_at});
-const stockAFila = s => ({id:String(s.id),tipo:s.tipo||null,categoria:s.categoria||null,producto:s.producto||null,color_base:s.colorBase||null,estampado:s.estampado||null,color_acento:s.colorAcento||null,foto:s.foto||null,cantidad:Number(s.cantidad)||0,ubicacion:s.ubicacion||null,updated_at:new Date().toISOString()});
+const stockDesdeFila = r => ({id:r.id,tipo:r.tipo,categoria:r.categoria,producto:r.producto,colorBase:r.color_base,estampado:r.estampado,colorAcento:r.color_acento,foto:r.foto,cantidad:r.cantidad,ubicacion:r.ubicacion,fechaIngreso:r.created_at,version:r.version||""});
+const stockAFila = s => ({id:String(s.id),tipo:s.tipo||null,categoria:s.categoria||null,producto:s.producto||null,color_base:s.colorBase||null,estampado:s.estampado||null,color_acento:s.colorAcento||null,foto:s.foto||null,cantidad:Number(s.cantidad)||0,ubicacion:s.ubicacion||null,version:s.version||null,updated_at:new Date().toISOString()});
 // La tabla stock usa ids tipo UUID
 const nuevoIdStock = () => { try{ if(window.crypto&&crypto.randomUUID)return crypto.randomUUID(); }catch(e){} return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==="x"?r:(r&0x3|0x8)).toString(16);}); };
 const esUUID = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v||""));
@@ -102,8 +102,8 @@ const fechaVenta = s => {
   return h && !isNaN(h) ? h : null;
 };
 // Ventas: se cargan SIN fotos (livianas). Las fotos solo se piden en "Reposición".
-const COLS_VENTA="id,turno_id,vendedora,tienda,categoria,producto,color_base,estampado,color_acento,precio,medio_pago,hora,created_at,ticket,codigo_embajadora,descuento";
-const COLS_OPCIONALES=["cliente_id","ticket","codigo_embajadora","descuento","numero_socia"];
+const COLS_VENTA="id,turno_id,vendedora,tienda,categoria,producto,color_base,estampado,color_acento,precio,medio_pago,hora,created_at,ticket,codigo_embajadora,descuento,version";
+const COLS_OPCIONALES=["cliente_id","ticket","codigo_embajadora","descuento","numero_socia","version"];
 const ventaLocal = r => ({...r, colorBase:r.colorBase||r.color_base, colorAcento:r.colorAcento||r.color_acento, pago:r.pago||r.medio_pago});
 const ventasApi = {
   async cargar(filtro=""){
@@ -173,8 +173,8 @@ const hoyISO = () => new Date().toLocaleDateString("en-CA",{timeZone:"America/Sa
 const localActivo = r => r.activa!==false && !(r.tipo==="feria" && r.fecha_fin && r.fecha_fin < hoyISO());
 const fmtDia = d => d ? new Date(d+"T12:00:00").toLocaleDateString("es-CL",{day:"numeric",month:"short",year:"numeric"}) : "";
 
-const mismoArticulo = (a,b) => a.tipo===b.tipo&&a.categoria===b.categoria&&a.producto===b.producto&&a.colorBase===b.colorBase&&(a.estampado||"")===(b.estampado||"")&&(a.colorAcento||"")===(b.colorAcento||"")&&(a.foto||"")===(b.foto||"");
-const descArticulo = s => `${s.producto} ${s.colorBase}${s.estampado&&s.estampado!=="-"?` ${s.estampado}`:""}`;
+const mismoArticulo = (a,b) => a.tipo===b.tipo&&a.categoria===b.categoria&&a.producto===b.producto&&a.colorBase===b.colorBase&&(a.estampado||"")===(b.estampado||"")&&(a.colorAcento||"")===(b.colorAcento||"")&&(a.foto||"")===(b.foto||"")&&(a.version||"")===(b.version||"");
+const descArticulo = s => `${s.producto}${s.version==="unica"?` (${VERS.u})`:""}${s.colorBase&&s.colorBase!=="Surtido"?" "+s.colorBase:""}${s.estampado&&s.estampado!=="-"?` ${s.estampado}`:""}`;
 
 const TIENDAS_DEFAULT   = ["Maitencillo","Papudo","Reñaca"];
 const DUENA_PIN_DEFAULT = "1234";
@@ -188,7 +188,17 @@ const ROPA_ITEMS = {
   "Pantalones":["Pantalón"],
   "Vestidos":["Vestido largo envolvente","Vestido corto envolvente","Vestido Chile corto","Vestido Chile largo","Vestido Una corto","Vestido Una largo"],
   "Accesorios":["Scrunchie ⭐","Scrunchie sencillo","Pareo","Bolsa de seda"],
+  "Outlet":["Falda corta elástica (outlet)","Falda corta envolvente (outlet)","Vestido San (outlet)","Vestido largo lazo (outlet)","Kimono largo (outlet)","Kimono corto (outlet)","Blusa manga larga (outlet)","Blusa manga corta (outlet)","Camisa de hombre (outlet)","Bolero manga larga (outlet)","Bolero manga corta (outlet)","Otra prenda (outlet)"],
 };
+const PRECIO_OUTLET = 10000;   // todas las prendas outlet a $10.000
+// Dos versiones de precio para la ropa (según el material). Los nombres y precios se editan en ⚙️
+const CON_VERSION = ["Faldas","Tops","Pantalones","Vestidos"];
+const tieneVersion = cat => CON_VERSION.includes(cat);
+let VERS = {n:"Normal",u:"Única"};
+let PRECIOS = {};   // producto -> {n: precio normal, u: precio única}
+const nombreVersion = v => v==="unica"?VERS.u:VERS.n;
+const precioDe = it => { const p=PRECIOS[it.producto]; if(it.categoria==="Outlet")return (p&&p.n)||PRECIO_OUTLET; if(!p)return 0; return (it.version==="unica"?p.u:p.n)||0; };
+const valorStock = items => items.reduce((a,s)=>a+precioDe(s)*(s.cantidad||0),0);
 const COLORES    = ["Azul","Rojo","Verde","Morado","Naranja","Rosa","Amarillo","Negro","Blanco","Tierra","Turquesa","Café"];
 const ESTAMPADOS = ["Indiana","Floral","Geométrico","Mandala","Abstracto","Tropical","Étnico","Boho","Liso"];
 const MEDIOS_PAGO= [{id:"efectivo",label:"Efectivo",icon:"💵"},{id:"transferencia",label:"Transferencia",icon:"📱"},{id:"credito",label:"Crédito",icon:"💳"},{id:"debito",label:"Débito",icon:"💳"}];
@@ -1016,7 +1026,7 @@ function FilaArticulo({item,derecha}){
   return(
     <div style={sCard({padding:14})}><div style={{display:"flex",gap:12,alignItems:"center"}}>
       {item.foto?<img src={item.foto} alt="" style={{width:50,height:50,borderRadius:10,objectFit:"cover",flexShrink:0}}/>:<div style={{width:50,height:50,borderRadius:10,background:"#F0EDE8",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>{item.tipo==="joyeria"?"💍":"👗"}</div>}
-      <div style={{flex:1,minWidth:0}}><div style={{fontSize:14,fontWeight:800}}>{item.producto}</div><div style={{fontSize:12,color:C.muted}}>{item.colorBase}{item.estampado&&item.estampado!=="-"?` · ${item.estampado}`:""}{item.colorAcento&&item.colorAcento!=="-"?` · ${item.colorAcento}`:""}</div></div>
+      <div style={{flex:1,minWidth:0}}><div style={{fontSize:14,fontWeight:800}}>{item.producto}{item.version==="unica"&&<span style={{color:C.purple}}> · {VERS.u}</span>}</div><div style={{fontSize:12,color:C.muted}}>{item.colorBase}{item.estampado&&item.estampado!=="-"?` · ${item.estampado}`:""}{item.colorAcento&&item.colorAcento!=="-"?` · ${item.colorAcento}`:""}</div></div>
       {derecha}
     </div></div>
   );
@@ -1036,13 +1046,16 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
     if(!ok){ setEstado({ok:false,msg:`⚠️ Sigue sin guardarse. Saca una foto de este mensaje y mándasela a Claude. Detalle: ${stockDb.ultimoError||"sin detalle"}`}); return; }
     if(addFlag) addFlag({titulo:`Planilla de stock: ${ubic}`,detalle:`${quien} actualizó ${pendiente.resumen.length} líneas: `+pendiente.resumen.join(" · "),tienda:ubic,nivel:"amarillo"});
     setPendiente(null); setEstado({ok:true,msg:"✓ Ahora sí quedó guardado en el sistema."}); };
-  const [modoP,setModoP]=useState("rapido"); // "rapido" (producto + cantidad) | "colores"
-  const [rapido,setRapido]=useState({});     // producto -> cantidad sin color
+  const [modoP,setModoP]=useState("rapido");
+  const [verC,setVerC]=useState(""); // "rapido" (producto + cantidad) | "colores"
+  const [rapido,setRapido]=useState({});     // "producto|version" -> cantidad sin color
   const catalogo=[...Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.map(p=>({categoria:c,producto:p,tipo:"ropa"}))),...JOYERIA_ITEMS.map(p=>({categoria:"Joyería",producto:p,tipo:"joyeria"}))];
-  const filaSurt=p=>base.find(s=>s.producto===p&&s.colorBase===SURTIDO);
-  const valR=p=>rapido[p]!==undefined?rapido[p]:(filaSurt(p)?.cantidad||0);
+  const kR=(p,v)=>`${p}|${v||""}`;
+  const filaSurt=(p,v="")=>base.find(s=>s.producto===p&&s.colorBase===SURTIDO&&(s.version||"")===(v||""));
+  const valR=(p,v="")=>rapido[kR(p,v)]!==undefined?rapido[kR(p,v)]:(filaSurt(p,v)?.cantidad||0);
   const conColor=p=>base.filter(s=>s.producto===p&&s.colorBase!==SURTIDO).reduce((a,s)=>a+(draft[s.id]!==undefined?draft[s.id]:s.cantidad),0);
-  const cambiosR=catalogo.filter(c=>rapido[c.producto]!==undefined&&rapido[c.producto]!==(filaSurt(c.producto)?.cantidad||0));
+  const celdasR=catalogo.flatMap(c=>(tieneVersion(c.categoria)?["","unica"]:[""]).map(v=>({...c,version:v})));
+  const cambiosR=celdasR.filter(c=>rapido[kR(c.producto,c.version)]!==undefined&&rapido[kR(c.producto,c.version)]!==(filaSurt(c.producto,c.version)?.cantidad||0));
   const cambiarUbic=u=>{ if(Object.keys(draft).length||nuevos.length||Object.keys(rapido).length){ if(!window.confirm("Tienes cambios sin guardar. ¿Descartarlos?"))return; } setDraft({});setNuevos([]);setRapido({});setEstado(null);setUbic(u); };
   const esJoy=cat==="Joyería";
   const productos=cat?(esJoy?JOYERIA_ITEMS:(ROPA_ITEMS[cat]||[])):[];
@@ -1054,8 +1067,8 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
   const nCambios=cambios.length+nuevos.length+cambiosR.length;
   const agregar=()=>{
     const n=Number(cant)||0; if(!cat||!prod||!color||n<=0)return;
-    const item={tipo:esJoy?"joyeria":"ropa",categoria:esJoy?"":cat,producto:prod,colorBase:color,estampado:"-",colorAcento:esJoy?"-":(acento||"-"),foto:null};
-    const existe=base.find(s=>mismoArticulo(s,item))||base.find(s=>s.producto===prod&&s.colorBase===color&&(s.colorAcento||"-")===item.colorAcento);
+    const item={tipo:esJoy?"joyeria":"ropa",categoria:esJoy?"":cat,producto:prod,colorBase:color,estampado:"-",colorAcento:esJoy?"-":(acento||"-"),foto:null,version:tieneVersion(cat)?verC:""};
+    const existe=base.find(s=>mismoArticulo(s,item))||base.find(s=>s.producto===prod&&s.colorBase===color&&(s.colorAcento||"-")===item.colorAcento&&(s.version||"")===item.version);
     if(existe){ setVal(existe.id,val(existe)+n); }
     else{ const ya=nuevos.findIndex(x=>mismoArticulo(x,item)); if(ya>=0)setNuevos(p=>p.map((x,i)=>i===ya?{...x,cantidad:x.cantidad+n}:x)); else setNuevos(p=>[...p,{...item,id:nuevoIdStock(),cantidad:n,ubicacion:ubic,fechaIngreso:new Date()}]); }
     setColor(""); setAcento(""); setCant("1"); setEstado(null);
@@ -1063,13 +1076,16 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
   const guardar=async()=>{
     if(!nCambios)return;
     setEstado("guardando");
-    const resumen=[...cambios.map(s=>`${descArticulo(s)}: ${s.cantidad} → ${draft[s.id]}`),...nuevos.map(s=>`${descArticulo(s)}: nuevo ${s.cantidad}`),...cambiosR.map(c=>`${c.producto} (sin color): ${filaSurt(c.producto)?.cantidad||0} → ${rapido[c.producto]}`)];
-    const nuevosR=cambiosR.filter(c=>!filaSurt(c.producto)).map((c,k)=>({id:nuevoIdStock(),tipo:c.tipo,categoria:c.tipo==="joyeria"?"":c.categoria,producto:c.producto,colorBase:SURTIDO,estampado:"-",colorAcento:"-",foto:null,cantidad:rapido[c.producto],ubicacion:ubic,fechaIngreso:new Date()}));
+    const resumen=[...cambios.map(s=>`${descArticulo(s)}: ${s.cantidad} → ${draft[s.id]}`),...nuevos.map(s=>`${descArticulo(s)}: nuevo ${s.cantidad}`),...cambiosR.map(c=>`${c.producto}${c.version?` (${VERS.u})`:""}: ${filaSurt(c.producto,c.version)?.cantidad||0} → ${rapido[kR(c.producto,c.version)]}`)];
+    const nuevosR=cambiosR.filter(c=>!filaSurt(c.producto,c.version)).map((c,k)=>({id:nuevoIdStock(),tipo:c.tipo,categoria:c.tipo==="joyeria"?"":c.categoria,producto:c.producto,version:c.version,colorBase:SURTIDO,estampado:"-",colorAcento:"-",foto:null,cantidad:rapido[kR(c.producto,c.version)],ubicacion:ubic,fechaIngreso:new Date()}));
+    // Lo que bajó sin venta (para avisar a la dueña con su valor)
+    const bajas=[...cambios.filter(s=>draft[s.id]<s.cantidad).map(s=>({it:s,n:s.cantidad-draft[s.id]})),...cambiosR.filter(c=>rapido[kR(c.producto,c.version)]<(filaSurt(c.producto,c.version)?.cantidad||0)).map(c=>({it:c,n:(filaSurt(c.producto,c.version)?.cantidad||0)-rapido[kR(c.producto,c.version)]}))];
+    const nBajas=bajas.reduce((a,b)=>a+b.n,0), valorBajas=bajas.reduce((a,b)=>a+b.n*precioDe(b.it),0);
     const snap=allStock; stockDb.silencio=true;
-    const ok=await setAllStock(prev=>[...prev.map(s=>{ if(s.ubicacion!==ubic)return s; if(draft[s.id]!==undefined)return {...s,cantidad:draft[s.id]}; if(s.colorBase===SURTIDO&&rapido[s.producto]!==undefined)return {...s,cantidad:rapido[s.producto]}; return s; }),...nuevos,...nuevosR].filter(s=>s.cantidad>0));
+    const ok=await setAllStock(prev=>[...prev.map(s=>{ if(s.ubicacion!==ubic)return s; if(draft[s.id]!==undefined)return {...s,cantidad:draft[s.id]}; if(s.colorBase===SURTIDO&&rapido[kR(s.producto,s.version)]!==undefined)return {...s,cantidad:rapido[kR(s.producto,s.version)]}; return s; }),...nuevos,...nuevosR].filter(s=>s.cantidad>0));
     stockDb.silencio=false;
     if(ok===false){ setPendiente({prev:snap,resumen}); setDraft({}); setNuevos([]); setRapido({}); setEstado({ok:false,msg:`⚠️ El sistema no aceptó los cambios. Saca una foto de este mensaje y mándasela a Claude. Detalle: ${stockDb.ultimoError||"sin detalle"}`}); return; }
-    if(addFlag) addFlag({titulo:`Planilla de stock: ${ubic}`,detalle:`${quien} actualizó ${resumen.length} ${resumen.length===1?"línea":"líneas"}: `+resumen.join(" · "),tienda:ubic,nivel:"amarillo"});
+    if(addFlag) addFlag({titulo:nBajas>0?`Planilla de stock: ${ubic} · bajaron ${nBajas} sin venta${valorBajas?` (${fmt(valorBajas)})`:""}`:`Planilla de stock: ${ubic}`,detalle:`${quien} actualizó ${resumen.length} ${resumen.length===1?"línea":"líneas"}: `+resumen.join(" · "),tienda:ubic,nivel:nBajas>0?"rojo":"amarillo"});
     setDraft({}); setNuevos([]); setRapido({});
     setEstado({ok:true,msg:`✓ Guardado: ${resumen.length} ${resumen.length===1?"cambio":"cambios"} en ${ubic}.`});
   };
@@ -1096,17 +1112,27 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
         <div style={{display:"flex",gap:6,marginBottom:12}}>
           {[["rapido","⚡ Rápido: producto y cantidad"],["colores","🎨 Con colores"]].map(([id,l])=>(<button key={id} onClick={()=>setModoP(id)} style={{flex:1,padding:"10px 6px",borderRadius:10,border:`2px solid ${modoP===id?C.orange:C.border}`,background:modoP===id?C.orange:C.white,color:modoP===id?C.white:C.text,fontFamily:"inherit",fontSize:13,fontWeight:700,cursor:"pointer"}}>{l}</button>))}
         </div>
+        {(()=>{ const items=allStock.filter(x=>x.ubicacion===ubic&&x.cantidad>0); const v=valorStock(items); const sinPrecio=items.filter(x=>!precioDe(x)).length; return(<div style={{...sCard({padding:12,background:C.dark}),color:C.white}}>
+          <div style={{fontSize:11,opacity:0.6,textTransform:"uppercase",fontWeight:700}}>Valor del stock en {ubic}</div>
+          <div style={{fontSize:22,fontWeight:900,color:C.gold}}>{fmt(v)}</div>
+          <div style={{fontSize:11,opacity:0.7}}>{items.reduce((a,x)=>a+x.cantidad,0)} unidades{sinPrecio?` · ${sinPrecio} líneas sin precio en la lista`:""}</div>
+        </div>); })()}
         {modoP==="rapido"&&<>
-          <div style={{fontSize:12,color:C.muted,marginBottom:8,lineHeight:1.5}}>Escribe cuántas hay de cada producto, sin separar por color. Deja en 0 lo que no hay.</div>
+          <div style={{fontSize:12,color:C.muted,marginBottom:8,lineHeight:1.5}}>Escribe cuántas hay de cada producto, sin separar por color. La ropa tiene dos columnas: {VERS.n} y {VERS.u}. Deja en 0 lo que no hay.</div>
           <input style={{...sInput,marginBottom:10}} placeholder="🔍 Buscar producto…" value={busca} onChange={e=>setBusca(e.target.value)}/>
           <div style={{borderRadius:12,overflow:"hidden",border:`1px solid ${C.border}`,marginBottom:12}}>
-            {(()=>{ let uc=null; return catalogo.filter(c=>!busca||c.producto.toLowerCase().includes(busca.toLowerCase())).map(c=>{ const h=c.categoria!==uc; uc=c.categoria; const v=valR(c.producto); const antes=filaSurt(c.producto)?.cantidad||0; const camb=rapido[c.producto]!==undefined&&v!==antes; const cc=conColor(c.producto); return(<div key={c.producto}>
-              {h&&<div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",letterSpacing:"1px"}}>{c.categoria}</div>}
+            {(()=>{ let uc=null; return catalogo.filter(c=>!busca||c.producto.toLowerCase().includes(busca.toLowerCase())).map(c=>{ const h=c.categoria!==uc; uc=c.categoria; const vers=tieneVersion(c.categoria)?["","unica"]:[""]; const cc=conColor(c.producto);
+              const camb=vers.some(v=>rapido[kR(c.producto,v)]!==undefined&&valR(c.producto,v)!==(filaSurt(c.producto,v)?.cantidad||0));
+              const caja=v=>{ const val=valR(c.producto,v); const antes=filaSurt(c.producto,v)?.cantidad||0; const ch=rapido[kR(c.producto,v)]!==undefined&&val!==antes; return(
+                <input type="number" inputMode="numeric" value={val} onChange={e=>{const n=parseInt(e.target.value||"0",10);setRapido(p=>({...p,[kR(c.producto,v)]:Math.max(0,Number.isFinite(n)?n:0)}));}} onFocus={e=>e.target.select()} title={ch?`antes ${antes}`:""} style={{width:50,height:34,textAlign:"center",fontSize:17,fontWeight:900,border:`1.5px solid ${ch?C.orange:C.border}`,borderRadius:8,fontFamily:"inherit",padding:0,background:C.white,color:C.text}}/>); };
+              return(<div key={c.producto}>
+              {h&&<div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",letterSpacing:"1px",display:"flex",justifyContent:"space-between"}}><span>{c.categoria}</span>{tieneVersion(c.categoria)&&<span style={{display:"flex",gap:6}}><span style={{width:50,textAlign:"center"}}>{VERS.n}</span><span style={{width:50,textAlign:"center",color:C.purple}}>{VERS.u}</span></span>}</div>}
               <div style={{display:"flex",alignItems:"center",gap:6,padding:"7px 10px",borderBottom:`1px solid ${C.border}`,background:camb?"#FFF4E5":C.white}}>
-                <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700}}>{c.producto}</div>{(cc>0||camb)&&<div style={{fontSize:11,color:C.muted}}>{camb?`antes ${antes}`:""}{camb&&cc>0?" · ":""}{cc>0?`+ ${cc} cargados con color`:""}</div>}</div>
-                <button onClick={()=>setRapido(p=>({...p,[c.producto]:Math.max(0,v-1)}))} style={{...cel,background:C.border}}>−</button>
-                <input type="number" inputMode="numeric" value={v} onChange={e=>{const n=parseInt(e.target.value||"0",10);setRapido(p=>({...p,[c.producto]:Math.max(0,Number.isFinite(n)?n:0)}));}} onFocus={e=>e.target.select()} style={{width:46,height:34,textAlign:"center",fontSize:17,fontWeight:900,border:`1.5px solid ${camb?C.orange:C.border}`,borderRadius:8,fontFamily:"inherit",padding:0,background:C.white,color:C.text}}/>
-                <button onClick={()=>setRapido(p=>({...p,[c.producto]:v+1}))} style={{...cel,background:C.dark,color:C.white}}>+</button>
+                <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700}}>{c.producto}</div>{cc>0&&<div style={{fontSize:11,color:C.muted}}>+ {cc} cargados con color</div>}</div>
+                {vers.length===2?<>{caja("")}{caja("unica")}</>:<>
+                  <button onClick={()=>setRapido(p=>({...p,[kR(c.producto,"")]:Math.max(0,valR(c.producto)-1)}))} style={{...cel,background:C.border}}>−</button>
+                  {caja("")}
+                  <button onClick={()=>setRapido(p=>({...p,[kR(c.producto,"")]:valR(c.producto)+1}))} style={{...cel,background:C.dark,color:C.white}}>+</button></>}
               </div>
             </div>);}); })()}
           </div>
@@ -1120,6 +1146,7 @@ function PlanillaStock({ubicaciones,inicial,quien,allStock,setAllStock,addFlag,o
             <select style={sel} value={color} onChange={e=>setColor(e.target.value)}><option value="">Color…</option>{COLORES.map(c=><option key={c}>{c}</option>)}</select>
             {!esJoy?<select style={sel} value={acento} onChange={e=>setAcento(e.target.value)}><option value="">Acento (opcional)</option>{COLORES.map(c=><option key={c}>{c}</option>)}</select>:<div/>}
           </div>
+          {tieneVersion(cat)&&<div style={{display:"flex",gap:6,marginTop:6}}>{[["",VERS.n],["unica",VERS.u]].map(([v,l])=><TagBtn key={v||"n"} label={l} active={verC===v} color={C.purple} bgActive="#F3EEF8" onClick={()=>setVerC(v)}/>)}</div>}
           <div style={{display:"flex",gap:6,marginTop:6}}>
             <input type="number" inputMode="numeric" style={{...sel,width:80,flex:"none",textAlign:"center"}} value={cant} onChange={e=>setCant(e.target.value)} onFocus={e=>e.target.select()}/>
             <button onClick={agregar} disabled={!cat||!prod||!color} style={{...sBtn(cat&&prod&&color?C.green:C.border),flex:1,padding:"10px",fontSize:15,opacity:cat&&prod&&color?1:0.6}}>+ Agregar</button>
@@ -1152,7 +1179,8 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
   const [conteo,setConteo]=useState({});
   const [msg,setMsg]=useState("");
   const enTienda=allStock.filter(s=>s.ubicacion===tienda&&s.cantidad>0);
-  const stock=enTienda.filter(s=>filtro==="todo"||s.tipo===filtro);
+  const esOutlet=s=>s.categoria==="Outlet";
+  const stock=enTienda.filter(s=>filtro==="todo"||(filtro==="outlet"?esOutlet(s):(s.tipo===filtro&&!esOutlet(s))));
   const enBodega=allStock.filter(s=>s.ubicacion===bodega&&s.cantidad>0);
   const totalRecibir=Object.values(recibir).reduce((a,b)=>a+b,0);
   const volver=()=>{setModo("ver");setBodega("");setRecibir({});setConteo({});};
@@ -1174,14 +1202,23 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
     volver();
   };
 
-  const empezarConteo=()=>{const c0={};enTienda.forEach(s=>{c0[s.id]=s.cantidad;});setConteo(c0);setMsg("");setModo("contar");};
+  // Conteo a ciegas: la vendedora no ve el número del sistema; la app compara con lo que debería haber (stock − ventas + recibido)
+  const empezarConteo=()=>{setConteo({});setMsg("");setModo("contar");};
   const guardarConteo=()=>{
-    const difs=enTienda.filter(s=>conteo[s.id]!==s.cantidad).map(s=>`${descArticulo(s)}: sistema ${s.cantidad} → contado ${conteo[s.id]} (${conteo[s.id]-s.cantidad>0?"+":""}${conteo[s.id]-s.cantidad})`);
+    const vacios=enTienda.filter(s=>conteo[s.id]===undefined||conteo[s.id]==="");
+    if(vacios.length&&!window.confirm(`Te faltan ${vacios.length} ${vacios.length===1?"línea":"líneas"} por contar. ¿Las guardo como 0 (no hay ninguna)?`))return;
+    const cnt=s=>Number(conteo[s.id]||0);
+    const difs=enTienda.filter(s=>cnt(s)!==s.cantidad);
+    const faltan=difs.filter(s=>cnt(s)<s.cantidad), sobran=difs.filter(s=>cnt(s)>s.cantidad);
+    const nFaltan=faltan.reduce((a,s)=>a+s.cantidad-cnt(s),0), valorFaltan=faltan.reduce((a,s)=>a+(s.cantidad-cnt(s))*precioDe(s),0);
+    const nSobran=sobran.reduce((a,s)=>a+cnt(s)-s.cantidad,0);
     if(difs.length){
-      setAllStock(prev=>prev.map(s=>conteo[s.id]!=null&&s.ubicacion===tienda?{...s,cantidad:conteo[s.id]}:s).filter(s=>s.cantidad>0));
-      addFlag({titulo:`Diferencia de stock en ${tienda}`,detalle:`Conteo de ${seller}: `+difs.join(" · "),tienda,nivel:"amarillo"});
-      setMsg(`Conteo guardado. ${difs.length} diferencia${difs.length===1?"":"s"}: se avisó a la dueña.`);
-    }else setMsg("✓ Conteo guardado: todo cuadra.");
+      setAllStock(prev=>prev.map(s=>s.ubicacion===tienda&&enTienda.some(e=>e.id===s.id)?{...s,cantidad:cnt(s)}:s).filter(s=>s.cantidad>0));
+      const linea=s=>`${descArticulo(s)}: debería haber ${s.cantidad}, contó ${cnt(s)} (${cnt(s)-s.cantidad>0?"+":""}${cnt(s)-s.cantidad})`;
+      addFlag({titulo:nFaltan?`Faltan ${nFaltan} ${nFaltan===1?"prenda":"prendas"} en ${tienda}${valorFaltan?` · ${fmt(valorFaltan)}`:""}`:`Sobran ${nSobran} en ${tienda} (conteo)`,
+        detalle:`Conteo de ${seller}. `+(faltan.length?"FALTAN: "+faltan.map(linea).join(" · ")+". ":"")+(sobran.length?"SOBRAN: "+sobran.map(linea).join(" · "):""),tienda,nivel:nFaltan?"rojo":"amarillo"});
+      setMsg(`Conteo guardado. ${nFaltan?`Faltan ${nFaltan}`:""}${nFaltan&&nSobran?" y ":""}${nSobran?`sobran ${nSobran}`:""} respecto a las ventas registradas: se avisó a la dueña. Si olvidaste registrar una venta, regístrala ahora.`);
+    }else setMsg("✓ Conteo guardado: todo cuadra con las ventas.");
     volver();
   };
 
@@ -1214,9 +1251,9 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
     <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}>
       <Header title="Contar stock" subtitle={tienda} onBack={volver}/>
       <div style={{padding:"20px 20px 0"}}>
-        <div style={{...sCard(),background:"#FEF8F3"}}><div style={{fontSize:13,lineHeight:1.5}}>Cuenta cada artículo en la tienda y ajusta con − y +. Si algo no cuadra, se guarda el número que contaste y la dueña recibe un aviso con la diferencia.</div></div>
+        <div style={{...sCard(),background:"#FEF8F3"}}><div style={{fontSize:13,lineHeight:1.5}}>Cuenta cada artículo y escribe cuántos hay de verdad. La app lo compara con lo que debería haber según las ventas registradas, y la dueña recibe un aviso si algo no cuadra.</div></div>
         {enTienda.length===0&&<div style={{...sCard(),textAlign:"center",padding:28}}><div style={{fontSize:13,color:C.muted}}>No hay stock registrado. Usa "Recibir stock" primero.</div></div>}
-        {enTienda.map(item=><FilaArticulo key={item.id} item={item} derecha={<div style={{textAlign:"right"}}><div style={{fontSize:11,color:conteo[item.id]!==item.cantidad?C.orange:C.muted,marginBottom:4,fontWeight:conteo[item.id]!==item.cantidad?700:400}}>sistema: {item.cantidad}</div><Contador valor={conteo[item.id]??item.cantidad} onChange={v=>setConteo(p=>({...p,[item.id]:v}))}/></div>}/>)}
+        {enTienda.map(item=><FilaArticulo key={item.id} item={item} derecha={<input type="number" inputMode="numeric" placeholder="?" value={conteo[item.id]??""} onChange={e=>{const v=e.target.value;setConteo(p=>({...p,[item.id]:v===""?"":Math.max(0,parseInt(v,10)||0)}));}} style={{width:64,height:44,textAlign:"center",fontSize:20,fontWeight:900,border:`2px solid ${conteo[item.id]===undefined||conteo[item.id]===""?C.border:C.green}`,borderRadius:10,fontFamily:"inherit",padding:0,background:C.white,color:C.text}}/>}/>)}
         {enTienda.length>0&&<button onClick={guardarConteo} style={{...sBtn(C.green,true),padding:"18px",fontSize:17,borderRadius:16}}>✓ Guardar conteo</button>}
       </div>
     </div>
@@ -1234,7 +1271,7 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
         </div>
         {msg&&<div style={{background:"#E8F5EE",color:C.green,borderRadius:12,padding:"12px 14px",fontSize:14,fontWeight:600,marginBottom:14}}>{msg}</div>}
         <div style={{display:"flex",gap:8,marginBottom:16,flexWrap:"wrap"}}>
-          {[{id:"todo",label:"Todo"},{id:"ropa",label:"👗 Ropa"},{id:"joyeria",label:"💍 Joyería"}].map(f=>(<TagBtn key={f.id} label={f.label} active={filtro===f.id} onClick={()=>setFiltro(f.id)}/>))}
+          {[{id:"todo",label:"Todo"},{id:"ropa",label:"👗 Ropa"},{id:"joyeria",label:"💍 Joyería"},{id:"outlet",label:"🏷️ Outlet"}].map(f=>(<TagBtn key={f.id} label={f.label} active={filtro===f.id} onClick={()=>setFiltro(f.id)}/>))}
         </div>
         <div style={{fontSize:13,color:C.muted,marginBottom:12,fontWeight:600}}>{stock.reduce((a,i)=>a+i.cantidad,0)} unidades · {stock.length} modelos</div>
         {stock.length===0?<div style={{...sCard(),textAlign:"center",padding:40}}><div style={{fontSize:13,color:C.muted}}>No hay stock registrado para esta tienda.</div></div>
@@ -1279,7 +1316,7 @@ function Reposicion({tiendas,allStock}){
     })();
     return ()=>{vivo=false;};
   },[tienda,desdeKey]); // eslint-disable-line
-  const grupos=(()=>{ const m=new Map(); (ventas||[]).forEach(v=>{ const k=`${v.categoria||""}|${v.producto}|${v.colorBase||""}`; if(!m.has(k))m.set(k,{categoria:v.categoria,producto:v.producto,colorBase:v.colorBase,ventas:[]}); m.get(k).ventas.push(v); }); return [...m.values()].sort((a,b)=>b.ventas.length-a.ventas.length||(a.producto||"").localeCompare(b.producto||"")); })();
+  const grupos=(()=>{ const m=new Map(); (ventas||[]).forEach(v=>{ const k=`${v.categoria||""}|${v.producto}|${v.version||""}|${v.colorBase||""}`; if(!m.has(k))m.set(k,{categoria:v.categoria,producto:v.producto,version:v.version||"",colorBase:v.colorBase,ventas:[]}); m.get(k).ventas.push(v); }); return [...m.values()].sort((a,b)=>b.ventas.length-a.ventas.length||(a.producto||"").localeCompare(b.producto||"")); })();
   const enBodega=g=>allStock.filter(i=>BODEGAS.includes(i.ubicacion)&&i.producto===g.producto&&(i.colorBase===g.colorBase||i.colorBase===SURTIDO)).reduce((a,i)=>a+(i.cantidad||0),0);
   const enTienda=g=>allStock.filter(i=>i.ubicacion===tienda&&i.producto===g.producto&&(i.colorBase===g.colorBase||i.colorBase===SURTIDO)).reduce((a,i)=>a+(i.cantidad||0),0);
   const total=(ventas||[]).length;
@@ -1313,7 +1350,7 @@ function Reposicion({tiendas,allStock}){
       {grupos.map((g,i)=>{ const b=enBodega(g); const t=enTienda(g); return(
         <div key={i} style={sCard({padding:14})}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8,marginBottom:10}}>
-            <div style={{minWidth:0}}><div style={{fontSize:15,fontWeight:800}}>{g.producto}</div><div style={{fontSize:13,color:C.muted}}>{g.colorBase} · {g.categoria}</div></div>
+            <div style={{minWidth:0}}><div style={{fontSize:15,fontWeight:800}}>{g.producto}{g.version==="unica"&&<span style={{color:C.purple}}> · {VERS.u}</span>}</div><div style={{fontSize:13,color:C.muted}}>{g.colorBase} · {g.categoria}</div></div>
             <div style={{textAlign:"right",flexShrink:0}}><div style={{fontSize:22,fontWeight:900,color:C.orange}}>{g.ventas.length}</div><div style={{fontSize:10,color:C.muted,textTransform:"uppercase",fontWeight:700}}>vendidos</div></div>
           </div>
           {!todas&&<div style={{fontSize:12,marginBottom:10,color:C.muted}}>Quedan en {tienda}: <b style={{color:C.text}}>{t}</b> · En bodega: <b style={{color:b>0?C.green:C.red}}>{b}</b>{b===0?" (hay que comprar)":""}</div>}
@@ -1355,7 +1392,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
 
   const inventarioFiltrado=allStock.filter(item=>{
     const ubOk=filtroUbicacion==="todo"||item.ubicacion===filtroUbicacion;
-    const tipoOk=filtroTipo==="todo"||item.tipo===filtroTipo;
+    const tipoOk=filtroTipo==="todo"||(filtroTipo==="outlet"?item.categoria==="Outlet":(item.tipo===filtroTipo&&item.categoria!=="Outlet"));
     const busOk=!busqueda||item.producto?.toLowerCase().includes(busqueda.toLowerCase())||item.colorBase?.toLowerCase().includes(busqueda.toLowerCase());
     return ubOk&&tipoOk&&busOk&&item.cantidad>0;
   });
@@ -1463,7 +1500,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
               {["todo",...BODEGAS,...tiendas].map(u=>(<TagBtn key={u} label={u==="todo"?"Todas":u} active={filtroUbicacion===u} color={C.dark} bgActive="#EEF4F1" onClick={()=>setFiltroUbicacion(u)}/>))}
             </div>
             <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:8}}>
-              {[{id:"todo",label:"Todo"},{id:"ropa",label:"👗 Ropa"},{id:"joyeria",label:"💍 Joyería"}].map(t=>(<TagBtn key={t.id} label={t.label} active={filtroTipo===t.id} onClick={()=>setFiltroTipo(t.id)}/>))}
+              {[{id:"todo",label:"Todo"},{id:"ropa",label:"👗 Ropa"},{id:"joyeria",label:"💍 Joyería"},{id:"outlet",label:"🏷️ Outlet"}].map(t=>(<TagBtn key={t.id} label={t.label} active={filtroTipo===t.id} onClick={()=>setFiltroTipo(t.id)}/>))}
             </div>
           </div>
           <div style={{fontSize:13,color:C.muted,marginBottom:12,fontWeight:600}}>{inventarioFiltrado.length} modelos · {inventarioFiltrado.reduce((a,i)=>a+i.cantidad,0)} unidades</div>
@@ -1518,6 +1555,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
         {tab==="reposicion"&&<Reposicion tiendas={tiendas} allStock={allStock}/>}
 
         {tab==="config"&&<>
+          <ListaPrecios onCambio={cfg.recargarPrecios}/>
           <ConfigEquipo cfg={cfg} allSales={allSales}/>
           <OfertasSocias cfg={cfg}/>
           <CodigoEntrada cfg={cfg}/>
@@ -1610,6 +1648,47 @@ function ElegirTiendas({opciones,valor,onChange}){
       <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
         {opciones.map(t=>{const on=valor.includes(t);return(<button key={t} onClick={()=>onChange(on?valor.filter(x=>x!==t):[...valor,t])} style={{padding:"7px 12px",borderRadius:999,fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit",border:`1.5px solid ${on?C.purple:C.border}`,background:on?C.purple:C.white,color:on?C.white:C.text}}>{on?"✓ ":""}{t}</button>);})}
       </div>
+    </div>
+  );
+}
+
+// ─── LISTA DE PRECIOS (dos versiones para la ropa) ───
+function ListaPrecios({onCambio}){
+  const [p,setP]=useState(()=>JSON.parse(JSON.stringify(PRECIOS)));
+  const [nombres,setNombres]=useState({...VERS});
+  const [msg,setMsg]=useState(null);
+  const [abierta,setAbierta]=useState(false);
+  const set=(prod,k,v)=>setP(x=>({...x,[prod]:{...(x[prod]||{}),[k]:v===""?undefined:Math.max(0,parseInt(v,10)||0)}}));
+  const guardar=async()=>{ try{ await cfgApi.guardarClave("precios",JSON.stringify(p)); await cfgApi.guardarClave("nombres_version",JSON.stringify(nombres)); PRECIOS=JSON.parse(JSON.stringify(p)); VERS={n:nombres.n||"Normal",u:nombres.u||"Única"}; onCambio&&onCambio(); setMsg({ok:true,msg:"✓ Precios guardados."}); }catch(e){ setMsg({ok:false,msg:"No se pudo guardar. Revisa la conexión."}); } };
+  const cats=[...Object.keys(ROPA_ITEMS),"Joyería"];
+  const faltan=Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.filter(pr=>c!=="Outlet"&&(!p[pr]||!p[pr].n||(tieneVersion(c)&&!p[pr].u)))).length;
+  const inp={width:84,height:36,textAlign:"right",fontSize:14,fontWeight:700,border:`1.5px solid ${C.border}`,borderRadius:8,padding:"0 8px",fontFamily:"inherit",background:C.white,color:C.text};
+  return(
+    <div style={sCard({border:`2px solid ${C.gold}`})}>
+      <div onClick={()=>setAbierta(!abierta)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer"}}>
+        <div><div style={{fontSize:16,fontWeight:800}}>💲 Lista de precios</div><div style={{fontSize:12,color:faltan?C.red:C.green}}>{faltan?`Faltan ${faltan} precios`:"✓ Todos los precios están"}</div></div>
+        <div style={{fontSize:18}}>{abierta?"▲":"▼"}</div>
+      </div>
+      {abierta&&<>
+        <div style={{fontSize:13,color:C.muted,margin:"10px 0"}}>La ropa tiene dos precios según la tela. Con esto la venta pone el precio sola y la app calcula cuánto vale el stock y cuánto falta en un conteo.</div>
+        <div style={{display:"flex",gap:8,marginBottom:12}}>
+          <div style={{flex:1}}><div style={{fontSize:11,color:C.muted,fontWeight:700}}>NOMBRE VERSIÓN 1</div><input style={sInput} value={nombres.n} onChange={e=>setNombres(x=>({...x,n:e.target.value}))}/></div>
+          <div style={{flex:1}}><div style={{fontSize:11,color:C.muted,fontWeight:700}}>NOMBRE VERSIÓN 2</div><input style={sInput} value={nombres.u} onChange={e=>setNombres(x=>({...x,u:e.target.value}))}/></div>
+        </div>
+        <div style={{borderRadius:12,overflow:"hidden",border:`1px solid ${C.border}`}}>
+          {cats.map(c=>{ const prods=c==="Joyería"?JOYERIA_ITEMS:ROPA_ITEMS[c]; const dos=tieneVersion(c); return(<div key={c}>
+            <div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",display:"flex",justifyContent:"space-between"}}><span>{c}</span>{dos?<span style={{display:"flex",gap:6}}><span style={{width:84,textAlign:"center"}}>{nombres.n||"Normal"}</span><span style={{width:84,textAlign:"center",color:C.purple}}>{nombres.u||"Única"}</span></span>:<span style={{width:84,textAlign:"center"}}>Precio</span>}</div>
+            {prods.map(pr=>(<div key={pr} style={{display:"flex",alignItems:"center",gap:6,padding:"6px 10px",borderBottom:`1px solid ${C.border}`,background:C.white}}>
+              <div style={{flex:1,minWidth:0,fontSize:13,fontWeight:600}}>{pr}</div>
+              <input type="number" inputMode="numeric" placeholder={c==="Outlet"?String(PRECIO_OUTLET):"$"} value={p[pr]?.n??""} onChange={e=>set(pr,"n",e.target.value)} style={inp}/>
+              {dos&&<input type="number" inputMode="numeric" placeholder="$" value={p[pr]?.u??""} onChange={e=>set(pr,"u",e.target.value)} style={{...inp,borderColor:"#D9CDE8"}}/>}
+            </div>))}
+          </div>);})}
+        </div>
+        <div style={{fontSize:11,color:C.muted,marginTop:6}}>Joyería y accesorios: si cada pieza tiene un precio distinto, pon el más común. La vendedora igual puede cambiarlo en la venta.</div>
+        <button onClick={guardar} style={{...sBtn(C.gold,true),marginTop:12,padding:"12px"}}>Guardar precios</button>
+        <MsgLinea msg={msg}/>
+      </>}
     </div>
   );
 }
@@ -1803,7 +1882,7 @@ function Apertura({tienda,seller,onComplete}){
 }
 
 // ─── COMPRAS, TICKETS DE CAMBIO Y VENTAS "LOOK" ──────────────────────────────
-const ROPA_CATS = ["Faldas","Tops","Pantalones","Vestidos"];
+const ROPA_CATS = ["Faldas","Tops","Pantalones","Vestidos","Outlet"];
 // Número de ticket: letra de la tienda + día/mes + correlativo (cambia cada 10 segundos). Ej: M2511-4321
 const nuevoTicket = tienda => {
   const d=new Date(); const s=Math.floor((d.getHours()*3600+d.getMinutes()*60+d.getSeconds())/10);
@@ -2350,8 +2429,9 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
   const precioBase=conOferta?oferta.precio:(precio?Number(precio):0);
   const precioFinal=precioBase?Math.round(precioBase*(100-descuento)/100):0;
   const esJoy=JOYERIA_ITEMS.includes(producto);
+  const [version,setVersion]=useState(null);   // null = sin elegir · "" = normal · "unica"
   const todosProds=categoria?(categoria==="Joyería"?JOYERIA_ITEMS:(ROPA_ITEMS[categoria]||[])):[];
-  const canSave=club.decidido&&producto&&colorBase&&foto&&(precio||conOferta)&&pago&&(esJoy||colorAcento)&&(!codigo||embCodigo);
+  const canSave=club.decidido&&producto&&foto&&(precio||conOferta)&&pago&&(!codigo||embCodigo)&&(!tieneVersion(categoria)||version!==null);
   const guardar=async()=>{
     setErrorGuardar("");
     if(socia&&!compra){   // el descuento del Club se registra una sola vez por compra
@@ -2360,7 +2440,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
       setGuardando(false);
       if(!r.ok){ setErrorGuardar(r.error||"No se pudo registrar el descuento del Club."); return; }
     }
-    onSave({hora:new Date(),vendedora:seller,tienda,categoria,producto,colorBase,estampado:"-",colorAcento:esJoy?"-":colorAcento,foto,precio:precioFinal,precioLista:precio?Number(precio):null,descuentoClub:conOferta?`oferta+${descuento}%`:descuento,pago,numeroSocia:socia?socia.numero:null,nombreSocia:socia?socia.nombre:null,codigoEmbajadora:embCodigo?embCodigo.codigo.toUpperCase():null,_socia:socia,_descuentoPct:descuento});
+    onSave({hora:new Date(),vendedora:seller,tienda,categoria,producto,version:tieneVersion(categoria)?(version||""):"",colorBase:"",estampado:"-",colorAcento:"-",foto,precio:precioFinal,precioLista:precio?Number(precio):null,descuentoClub:conOferta?`oferta+${descuento}%`:descuento,pago,numeroSocia:socia?socia.numero:null,nombreSocia:socia?socia.nombre:null,codigoEmbajadora:embCodigo?embCodigo.codigo.toUpperCase():null,_socia:socia,_descuentoPct:descuento});
   };
   return(
     <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}>
@@ -2376,15 +2456,15 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
         </div>}
         {categoria&&<div style={sCard()}>
           <div style={{fontSize:16,fontWeight:800,marginBottom:12}}>Producto</div>
-          <div style={{display:"flex",flexWrap:"wrap",gap:8}}>{todosProds.map(p=><TagBtn key={p} label={p} active={producto===p} color={C.dark} bgActive="#EEF4F1" onClick={()=>setProducto(p)}/>)}</div>
+          <div style={{display:"flex",flexWrap:"wrap",gap:8}}>{todosProds.map(p=><TagBtn key={p} label={p} active={producto===p} color={C.dark} bgActive="#EEF4F1" onClick={()=>{setProducto(p);setVersion(null);const pr=tieneVersion(categoria)?0:precioDe({categoria,producto:p});setPrecio(pr?String(pr):"");}}/>)}</div>
         </div>}
-        {producto&&<div style={sCard()}>
-          <div style={{fontSize:16,fontWeight:800,marginBottom:12}}>Color base</div>
-          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:esJoy?0:16}}>{COLORES.map(c=><TagBtn key={c} label={c} active={colorBase===c} onClick={()=>setColorBase(c)}/>)}</div>
-          {!esJoy&&<>
-            <div style={{fontSize:16,fontWeight:800,marginBottom:12}}>Color acento</div>
-            <div style={{display:"flex",flexWrap:"wrap",gap:6}}>{COLORES.map(c=><TagBtn key={c} label={c} active={colorAcento===c} color={C.gold} bgActive="#FDF5E0" onClick={()=>setColorAcento(c)}/>)}</div>
-          </>}
+        {producto&&tieneVersion(categoria)&&<div style={sCard({border:version===null?`2px solid ${C.purple}`:undefined})}>
+          <div style={{fontSize:16,fontWeight:800,marginBottom:4}}>¿Cuál versión?</div>
+          <div style={{fontSize:12,color:C.muted,marginBottom:10}}>Según la tela. Mira la etiqueta.</div>
+          <div style={{display:"flex",gap:8}}>{[["",VERS.n],["unica",VERS.u]].map(([v,l])=>{ const pr=precioDe({categoria,producto,version:v}); return(
+            <button key={v||"n"} onClick={()=>{setVersion(v);if(pr)setPrecio(String(pr));}} style={{flex:1,padding:"12px 8px",borderRadius:12,border:`2px solid ${version===v?C.purple:C.border}`,background:version===v?C.purple:C.white,color:version===v?C.white:C.text,fontFamily:"inherit",cursor:"pointer"}}>
+              <div style={{fontSize:15,fontWeight:800}}>{l}</div><div style={{fontSize:13,opacity:0.85}}>{pr?fmt(pr):"sin precio"}</div>
+            </button>);})}</div>
         </div>}
         {producto&&<div style={sCard()}>
           <div style={{fontSize:16,fontWeight:800,marginBottom:4}}>Foto del artículo <span style={{color:C.red}}>*</span></div>
@@ -2403,7 +2483,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
             <div style={{textAlign:"right"}}><div style={{fontSize:11,color:C.muted,textTransform:"uppercase",fontWeight:700}}>A cobrar</div><div style={{fontSize:22,fontWeight:900,color:C.green}}>{fmt(precioFinal)}</div></div>
           </div>}
           {!conOferta&&<div style={{marginBottom:16}}>
-            <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>{descuento?"Precio normal (de la etiqueta)":"Precio"}</div>
+            <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>{descuento?"Precio normal (de la etiqueta)":"Precio"}{categoria==="Outlet"?" · outlet $10.000":""}</div>
             <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:18,fontWeight:700,color:C.muted}}>$</span><input type="number" style={sInput} placeholder="0" value={precio} onChange={e=>setPrecio(e.target.value)}/></div>
             {descuento>0&&precio&&<div style={{marginTop:10,background:"#E8F5EE",borderRadius:10,padding:"10px 14px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <div style={{fontSize:13,color:C.green,fontWeight:700}}>Club {descuento}% {descuento===20?"(bienvenida)":""}<br/><span style={{fontWeight:400}}>Descuento: {fmt(Number(precio)-precioFinal)}</span></div>
@@ -2591,6 +2671,8 @@ export default function HindicaApp(){
   const [params,setParams] = useState(PARAMS_DEFAULT);
   const cargarParams = async () => { const r=await cfgApi.leer("config_app","&clave=in.(comision_pct,bono_publicacion,bono_oro,comision_platino)"); if(r)setParams(p=>{const n={...p};r.forEach(x=>{if(x.valor!==null&&x.valor!==""&&!isNaN(Number(x.valor)))n[x.clave]=Number(x.valor);});return n;}); };
   const guardarParams = async (k,v) => { await cfgApi.guardarClave(k,String(v)); setParams(p=>({...p,[k]:v})); };
+  const [,setPreciosVer] = useState(0);
+  const cargarPrecios = async () => { const r=await cfgApi.leer("config_app","&clave=in.(precios,nombres_version)"); if(r){ r.forEach(x=>{ try{ const v=JSON.parse(x.valor||"{}"); if(x.clave==="precios")PRECIOS=v||{}; if(x.clave==="nombres_version")VERS={n:v.n||"Normal",u:v.u||"Única"}; }catch(e){} }); setPreciosVer(n=>n+1); } };
   const [compra,setCompra] = useState(null);       // compra en curso (varios artículos, un ticket)
   const [ticketEmb,setTicketEmb] = useState("");
   const cargarOfertas = async () => { const r=await cfgApi.leer("ofertas_socias"); if(r)setOfertas(r); };
@@ -2622,7 +2704,7 @@ export default function HindicaApp(){
   },[]);
 
   useEffect(()=>{const t=setInterval(()=>setNow(new Date()),30000);return()=>clearInterval(t);},[]);
-  useEffect(()=>{ recargarStock(); cargarOfertas(); cargarEmbajadoras(); cargarParams(); },[]); // eslint-disable-line
+  useEffect(()=>{ recargarStock(); cargarOfertas(); cargarEmbajadoras(); cargarParams(); cargarPrecios(); },[]); // eslint-disable-line
   useEffect(()=>{ if(mode==="duena"||screen==="embajadoras"||screen==="newSale") cargarEmbajadoras(); },[mode,screen]); // eslint-disable-line
   useEffect(()=>{ if(screen==="newSale"||mode==="duena") cargarOfertas(); },[screen,mode]); // eslint-disable-line
   useEffect(()=>{
@@ -2662,7 +2744,7 @@ export default function HindicaApp(){
   useEffect(()=>{ if(mode==="duena"||screen==="verStock"||screen==="newSale"||screen==="shift") recargarStock(); },[mode,screen]); // eslint-disable-line
 
   const cfg = {
-    equipo, locales,
+    equipo, locales, recargarPrecios:()=>setPreciosVer(n=>n+1),
     async agregarVendedora(nombre,pin,tiendasV=[]){
       if(equipo.some(v=>v.nombre.toLowerCase()===nombre.toLowerCase()))return {ok:false,msg:"Ya existe una vendedora con ese nombre."};
       try{ const fila=await cfgApi.insertar("vendedoras",{nombre,pin,activa:true,tiendas:tiendasV}); aplicarEquipo([...equipo,fila]); return {ok:true,msg:`✓ ${nombre} agregada.`}; }
@@ -2750,10 +2832,10 @@ export default function HindicaApp(){
     const ticket=compra?compra.ticket:nuevoTicket(tienda);
     const {_socia,_descuentoPct,...venta}=s; const v={...venta,ticket};
     setSales(p=>[...p,v]);setAllSales(p=>[...p,v]);
-    setAllStock(prev=>{const u=[...prev];let idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&i.colorBase===v.colorBase&&i.cantidad>0);if(idx<0)idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&i.colorBase===SURTIDO&&i.cantidad>0);if(idx>=0)u[idx]={...u[idx],cantidad:u[idx].cantidad-1};return u;});
+    setAllStock(prev=>{const u=[...prev];const mv=i=>(i.version||"")===(v.version||"");let idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&mv(i)&&i.colorBase===v.colorBase&&i.cantidad>0);if(idx<0)idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&mv(i)&&i.colorBase===SURTIDO&&i.cantidad>0);if(idx<0)idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&i.cantidad>0);if(idx>=0)u[idx]={...u[idx],cantidad:u[idx].cantidad-1};return u;});
     setCompra({ticket,socia:_socia||null,descuento:_descuentoPct||0,pago:v.pago,codigo:v.codigoEmbajadora||"",items:[...(compra?compra.items:[]),v]});
     setScreen("compraLista");
-    const ok=await ventasApi.guardar({cliente_id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,turno_id:turnoId,vendedora:v.vendedora,tienda:v.tienda,categoria:v.categoria,producto:v.producto,color_base:v.colorBase,estampado:v.estampado,color_acento:v.colorAcento,foto:v.foto,precio:v.precio,medio_pago:v.pago,hora:v.hora,ticket,codigo_embajadora:v.codigoEmbajadora||null,descuento:v.descuentoClub?String(v.descuentoClub):null,numero_socia:v.numeroSocia||null});
+    const ok=await ventasApi.guardar({cliente_id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,turno_id:turnoId,vendedora:v.vendedora,tienda:v.tienda,categoria:v.categoria,producto:v.producto,color_base:v.colorBase,estampado:v.estampado,color_acento:v.colorAcento,foto:v.foto,precio:v.precio,medio_pago:v.pago,hora:v.hora,ticket,codigo_embajadora:v.codigoEmbajadora||null,descuento:v.descuentoClub?String(v.descuentoClub):null,numero_socia:v.numeroSocia||null,version:v.version||null});
     if(!ok)setAvisoPendiente(true);}} onBack={()=>setScreen(compra?"compraLista":"shift")}/>);
   if(screen==="compraLista"&&compra)return W(<CompraLista compra={compra} onOtro={()=>setScreen("newSale")} onEmbajadora={()=>{setTicketEmb(compra.ticket);setCompra(null);setScreen("embajadoras");}} onListo={()=>{setCompra(null);setScreen("shift");}}/>);
   if(screen==="compraLista"){ setTimeout(()=>setScreen("shift"),0); return W(<div style={{minHeight:"100vh",background:C.bg}}/>); }
