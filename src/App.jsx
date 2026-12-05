@@ -1365,6 +1365,54 @@ function Reposicion({tiendas,allStock}){
   </>);
 }
 
+// ─── APERTURAS: fotos de la tienda abierta y del tablero, por día ───
+function Aperturas({tiendas}){
+  const [dia,setDia]=useState(hoyISO());
+  const [tienda,setTienda]=useState("");
+  const [turnos,setTurnos]=useState(null);
+  const [error,setError]=useState("");
+  const [grande,setGrande]=useState(null);
+  useEffect(()=>{ let vivo=true; setTurnos(null); setError("");
+    (async()=>{ try{
+      const ini=new Date(dia+"T00:00:00"); const fin=new Date(ini); fin.setDate(fin.getDate()+1);
+      const r=await fetch(`${SUPABASE_URL}/rest/v1/turnos?select=*&hora_apertura=gte.${encodeURIComponent(ini.toISOString())}&hora_apertura=lt.${encodeURIComponent(fin.toISOString())}&order=id.desc`,{headers:stockHeaders});
+      if(!r.ok)throw new Error(); const d=await r.json(); if(vivo)setTurnos(Array.isArray(d)?d:[]);
+    }catch(e){ if(vivo){ setError("No se pudo cargar. Revisa la conexión."); setTurnos([]); } } })();
+    return ()=>{vivo=false;}; },[dia]);
+  const lista=(turnos||[]).filter(t=>!tienda||t.tienda===tienda);
+  const cambiarDia=n=>{ const d=new Date(dia+"T12:00:00"); d.setDate(d.getDate()+n); setDia(d.toLocaleDateString("en-CA")); };
+  const Foto=({src,titulo})=>src?<div onClick={()=>setGrande({src,titulo})} style={{flex:1,cursor:"pointer"}}><img src={src} alt="" style={{width:"100%",aspectRatio:"1",objectFit:"cover",borderRadius:10,display:"block"}}/><div style={{fontSize:11,color:C.muted,marginTop:3}}>{titulo}</div></div>
+    :<div style={{flex:1}}><div style={{aspectRatio:"1",borderRadius:10,background:"#F0EDE8",display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:C.muted,textAlign:"center",padding:6}}>Sin foto (o ya se borró)</div><div style={{fontSize:11,color:C.muted,marginTop:3}}>{titulo}</div></div>;
+  return(<>
+    {grande&&<div onClick={()=>setGrande(null)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.9)",zIndex:50,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:16}}>
+      <img src={grande.src} alt="" style={{maxWidth:"100%",maxHeight:"82vh",borderRadius:12}}/><div style={{color:C.white,marginTop:10,fontSize:14}}>{grande.titulo}</div><div style={{color:"rgba(255,255,255,0.6)",fontSize:12,marginTop:6}}>Toca para cerrar</div>
+    </div>}
+    <div style={sCard({padding:12})}>
+      <div style={{display:"flex",alignItems:"center",gap:8}}>
+        <button onClick={()=>cambiarDia(-1)} style={{...sBtn(C.border),color:C.text,padding:"10px 14px"}}>‹</button>
+        <input type="date" value={dia} onChange={e=>e.target.value&&setDia(e.target.value)} style={{...sInput,textAlign:"center",padding:"10px"}}/>
+        <button onClick={()=>cambiarDia(1)} disabled={dia>=hoyISO()} style={{...sBtn(C.border),color:C.text,padding:"10px 14px",opacity:dia>=hoyISO()?0.4:1}}>›</button>
+      </div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:10}}>{["",...tiendas].map(t=><TagBtn key={t||"todas"} label={t||"Todas"} active={tienda===t} color={C.dark} bgActive="#EEF4F1" onClick={()=>setTienda(t)}/>)}</div>
+    </div>
+    {turnos===null?<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:13,padding:30}}>Cargando fotos…</div>
+    :<>
+      {error&&<div style={{...sCard(),color:C.red,fontSize:14}}>{error}</div>}
+      {!error&&lista.length===0&&<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:14,padding:30}}>Nadie abrió {tienda?`en ${tienda} `:""}ese día.</div>}
+      {lista.map(t=>{ const h=t.hora_apertura?new Date(t.hora_apertura):null; return(
+        <div key={t.id} style={sCard()}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10,gap:8}}>
+            <div><div style={{fontSize:16,fontWeight:800}}>{t.tienda}</div><div style={{fontSize:13,color:C.muted}}>{t.vendedora} · abrió {h?fmtTime(h):""}{t.cerrado?" · turno cerrado":""}</div></div>
+            <div style={{textAlign:"right"}}><div style={{fontSize:11,color:C.muted}}>Fondo de caja</div><div style={{fontSize:15,fontWeight:800}}>{fmt(Number(t.fondo_caja)||0)}</div></div>
+          </div>
+          <div style={{display:"flex",gap:8}}><Foto src={t.foto_apertura} titulo="Tienda abierta"/><Foto src={t.foto_tablero_apertura} titulo="Tablero de accesorios"/></div>
+          {t.insumos_faltantes&&<div style={{fontSize:13,marginTop:10,color:C.gold,fontWeight:600}}>📋 Faltan insumos: {t.insumos_faltantes}</div>}
+          {t.notas_apertura&&<div style={{fontSize:13,marginTop:6,color:C.muted}}>📝 {t.notas_apertura}</div>}
+        </div>);})}
+    </>}
+  </>);
+}
+
 function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,params=PARAMS_DEFAULT,guardarParams,allSales,allFlags,allStock,setAllStock,vendedoras,setVendedoras,duenaPin,setDuenaPin,tiendas,setTiendas,ferias,setFerias,quizStats,onBack}){
   const [tab,setTab]=useState("hoy");
   const [subScreen,setSubScreen]=useState("");
@@ -1431,7 +1479,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
     setSubScreen("");
   };
 
-  const tabs=[{id:"hoy",label:"Resumen"},{id:"alertas",label:`Alertas${allFlags.length>0?` (${allFlags.length})`:""}`},{id:"ventas",label:"Ventas"},{id:"inventario",label:"Inventario"},{id:"socias",label:"Socias"},{id:"formacion",label:"Formación"},{id:"embajadoras",label:"Embajadoras"},{id:"sueldos",label:"Sueldos"},{id:"reposicion",label:"Reposición"},{id:"config",label:"⚙️"}];
+  const tabs=[{id:"hoy",label:"Resumen"},{id:"alertas",label:`Alertas${allFlags.length>0?` (${allFlags.length})`:""}`},{id:"aperturas",label:"📸 Aperturas"},{id:"ventas",label:"Ventas"},{id:"inventario",label:"Inventario"},{id:"socias",label:"Socias"},{id:"formacion",label:"Formación"},{id:"embajadoras",label:"Embajadoras"},{id:"sueldos",label:"Sueldos"},{id:"reposicion",label:"Reposición"},{id:"config",label:"⚙️"}];
   const resP=resumenVentas(ventasP);
   const porVendedora=[...new Set(ventasP.map(s=>s.vendedora).filter(Boolean))].map(n=>({n,...resumenVentas(ventasP.filter(s=>s.vendedora===n))})).sort((a,b)=>b.total-a.total);
 
@@ -1547,6 +1595,8 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
             );
           })}
         </>}
+
+        {tab==="aperturas"&&<Aperturas tiendas={tiendas}/>}
 
         {tab==="embajadoras"&&<PanelEmbajadoras embajadoras={embajadoras} setEmbajadoras={setEmbajadoras} allSales={allSales} params={params}/>}
 
