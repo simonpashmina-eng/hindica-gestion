@@ -1429,10 +1429,11 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
 
 
   const [periodo,setPeriodo]=useState("hoy");
+  const [tiendaF,setTiendaF]=useState("");   // filtro de tienda del panel (vacío = todas)
   const [actualizando,setActualizando]=useState(false);
   const inicioPeriodo=(()=>{const d=new Date();d.setHours(0,0,0,0);if(periodo==="semana")d.setDate(d.getDate()-((d.getDay()+6)%7));if(periodo==="mes")d.setDate(1);return d;})();
-  const nombrePeriodo={hoy:"hoy",semana:"esta semana",mes:"este mes"}[periodo];
-  const ventasP=allSales.filter(s=>{const f=fechaVenta(s);return f&&f>=inicioPeriodo;}).sort((a,b)=>(fechaVenta(b)||0)-(fechaVenta(a)||0));
+  const nombrePeriodo={hoy:"hoy",semana:"esta semana",mes:"este mes"}[periodo]+(tiendaF?` · ${tiendaF}`:"");
+  const ventasP=allSales.filter(s=>{const f=fechaVenta(s);return f&&f>=inicioPeriodo&&(!tiendaF||s.tienda===tiendaF);}).sort((a,b)=>(fechaVenta(b)||0)-(fechaVenta(a)||0));
   const pagoDe=s=>s.pago||s.medio_pago;
   const totalHoy=ventasP.reduce((a,s)=>a+(s.precio||0),0);
   const byTienda=tiendas.map(t=>({tienda:t,ventas:ventasP.filter(s=>s.tienda===t),total:ventasP.filter(s=>s.tienda===t).reduce((a,s)=>a+(s.precio||0),0)}));
@@ -1502,6 +1503,9 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
         <button onClick={async()=>{setActualizando(true);await recargar();setActualizando(false);}} style={{width:"100%",marginBottom:8,padding:"8px",borderRadius:10,border:"1px solid rgba(255,255,255,0.25)",background:"transparent",color:"rgba(255,255,255,0.85)",fontFamily:"inherit",fontSize:13,fontWeight:600,cursor:"pointer"}}>{actualizando?"Actualizando…":"↻ Actualizar ventas"}</button>
         <div style={{display:"flex",gap:6,marginBottom:14}}>
           {[["hoy","Hoy"],["semana","Esta semana"],["mes","Este mes"]].map(([id,l])=>(<button key={id} onClick={()=>setPeriodo(id)} style={{flex:1,padding:"8px 6px",borderRadius:10,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:700,background:periodo===id?C.white:"rgba(255,255,255,0.12)",color:periodo===id?C.purple:"rgba(255,255,255,0.75)"}}>{l}</button>))}
+        </div>
+        <div style={{display:"flex",gap:6,marginBottom:14,overflowX:"auto"}}>
+          {["",...new Set([...tiendas,...allSales.map(s=>s.tienda).filter(Boolean)])].map(t=>(<button key={t||"todas"} onClick={()=>setTiendaF(t)} style={{padding:"6px 12px",borderRadius:20,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:700,whiteSpace:"nowrap",background:tiendaF===t?C.gold:"rgba(255,255,255,0.12)",color:tiendaF===t?C.white:"rgba(255,255,255,0.75)"}}>{t||"🏪 Todas las tiendas"}</button>))}
         </div>
         <div style={{display:"flex",gap:3,overflowX:"auto"}}>
           {tabs.map(t=>(<button key={t.id} onClick={()=>setTab(t.id)} style={{padding:"10px 12px",borderRadius:"10px 10px 0 0",border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:700,whiteSpace:"nowrap",background:tab===t.id?C.bg:"rgba(255,255,255,0.08)",color:tab===t.id?C.purple:"rgba(255,255,255,0.6)"}}>{t.label}</button>))}
@@ -2321,11 +2325,12 @@ function PanelSueldos({allSales,embajadoras,params,guardarParams,equipo}){
   </>);
 }
 
-function TurnoActivo({tienda,seller,sales,cashMovements,fondo,checksDue,params,onNewSale,onChequeo,onSalidaCaja,onInsumos,onVerStock,onEmbajadoras,onCambios,onCierre}){
+function TurnoActivo({tienda,seller,sales:salesTurno,ventasPrevias=[],cashMovements,fondo,checksDue,params,onNewSale,onChequeo,onSalidaCaja,onInsumos,onVerStock,onEmbajadoras,onCambios,onCierre}){
+  const sales=[...ventasPrevias,...salesTurno];   // las ventas se cuentan por día (todas las de hoy en esta tienda); la caja, por turno
   const res=resumenVentas(sales);
   const comision=Math.round(res.total*(params?params.comision_pct:3)/100);
   const totalVentas=sales.reduce((a,s)=>a+s.precio,0);
-  const ventasEfectivo=sales.filter(s=>s.pago==="efectivo").reduce((a,s)=>a+s.precio,0);
+  const ventasEfectivo=salesTurno.filter(s=>s.pago==="efectivo").reduce((a,s)=>a+s.precio,0);
   const salidas=cashMovements.reduce((a,m)=>a+m.monto,0);
   const cajaEsperada=(fondo||0)+ventasEfectivo-salidas;
   return(
@@ -2483,7 +2488,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
   const esJoy=JOYERIA_ITEMS.includes(producto);
   const [version,setVersion]=useState(null);   // null = sin elegir · "" = normal · "unica"
   const todosProds=categoria?(categoria==="Joyería"?JOYERIA_ITEMS:(ROPA_ITEMS[categoria]||[])):[];
-  const canSave=club.decidido&&producto&&foto&&(precio||conOferta)&&pago&&(!codigo||embCodigo)&&(!tieneVersion(categoria)||version!==null);
+  const canSave=club.decidido&&producto&&foto&&(precio||conOferta)&&pago&&(!codigo||embCodigo)&&(!tieneVersion(categoria)||version!==null)&&precioBase>=1000;   // venta mínima $1.000 (evita escribir 10 en vez de 10.000)
   const guardar=async()=>{
     setErrorGuardar("");
     // El descuento del Club se registra una sola vez por compra (y nunca por una prenda outlet)
@@ -2538,6 +2543,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
           {!conOferta&&<div style={{marginBottom:16}}>
             <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>{descuento?"Precio normal (de la etiqueta)":"Precio"}{categoria==="Outlet"?" · outlet $10.000":""}</div>
             <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:18,fontWeight:700,color:C.muted}}>$</span><input type="number" style={sInput} placeholder="0" value={precio} onChange={e=>setPrecio(e.target.value)}/></div>
+            {precio&&!conOferta&&Number(precio)<1000&&<div style={{marginTop:8,background:"#FDECEA",color:C.red,borderRadius:10,padding:"10px 12px",fontSize:14,fontWeight:700}}>⚠️ El precio mínimo es $1.000. ¿Quisiste escribir {fmt(Number(precio)*1000)}? Escribe el precio completo, sin puntos.</div>}
             {esOutletV&&socia&&<div style={{marginTop:8,fontSize:13,color:C.muted}}>🏷️ Outlet: sin descuento de socia (ni 5% ni bienvenida).</div>}
             {descuento>0&&precio&&<div style={{marginTop:10,background:"#E8F5EE",borderRadius:10,padding:"10px 14px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <div style={{fontSize:13,color:C.green,fontWeight:700}}>Club {descuento}% {descuento===20?"(bienvenida)":""}<br/><span style={{fontWeight:400}}>Descuento: {fmt(Number(precio)-precioFinal)}</span></div>
@@ -2778,9 +2784,12 @@ export default function HindicaApp(){
     const delTurno=(r||[]).filter(x=>{const f=fechaVenta(x);return tid?x.turno_id===tid||(f&&f>=desde):(f&&f>=desde);});
     const pend=ventasApi.pendientes().filter(x=>x.vendedora===sv&&x.tienda===tv).map(ventaLocal);
     setSales([...delTurno,...pend].map(x=>({...x,hora:fechaVenta(x)||x.hora})));
+    const iniDia=new Date(); iniDia.setHours(0,0,0,0);
+    setVentasPrevias((r||[]).filter(x=>{const f=fechaVenta(x);return f&&f>=iniDia&&!delTurno.includes(x);}).map(x=>({...x,hora:fechaVenta(x)||x.hora})));
   };
   // Turno abierto hoy en el sistema (por si se cerró la app, se borró el teléfono o se usa otro teléfono)
   const [turnoEncontrado,setTurnoEncontrado]=useState(null);
+  const [ventasPrevias,setVentasPrevias]=useState([]);   // ventas de hoy de turnos anteriores (misma vendedora y tienda)
   const buscarTurnoAbierto=async(t,sv)=>{
     try{ const hoy=new Date(); hoy.setHours(0,0,0,0);
       const r=await fetch(`${SUPABASE_URL}/rest/v1/turnos?select=*&vendedora=eq.${encodeURIComponent(sv)}&tienda=eq.${encodeURIComponent(t)}&hora_apertura=gte.${encodeURIComponent(hoy.toISOString())}&order=id.desc&limit=1`,{headers:stockHeaders});
@@ -2903,8 +2912,8 @@ export default function HindicaApp(){
     </div>);
   if(screen==="principios")return W(<PrincipiosDiarios seller={seller} onComplete={()=>setScreen("quiz")}/>);
   if(screen==="quiz")return W(<QuizDiario seller={seller} historial={quizStats.filter(s=>s.vendedora===seller)} onComplete={resultados=>{setQuizStats(p=>[...p,...resultados.map(r=>({...r,vendedora:seller,fecha:new Date()}))]);setScreen("opening");}}/>);
-  if(screen==="opening")return W(<Apertura tienda={tienda} seller={seller} onComplete={async data=>{setOpening(data);setScreen("shift");if(data.insumos)addFlag({titulo:"Insumos faltantes en apertura",detalle:data.insumos,tienda,nivel:"amarillo"});try{const r=await db.insert("turnos",{vendedora:seller,tienda,fondo_caja:data.fondo,foto_apertura:data.fotoTienda,foto_tablero_apertura:data.fotoTablero,insumos_faltantes:data.insumos,notas_apertura:data.notas,hora_apertura:data.hora});if(r&&r[0])setTurnoId(r[0].id);}catch(e){}}}/>);
-  if(screen==="shift")return W(<>{avisoPendiente&&<div onClick={async()=>{await ventasApi.reintentar();if(!ventasApi.pendientes().length)setAvisoPendiente(false);}} style={{background:"#FFF1DC",color:"#8A5A12",padding:"10px 16px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>⚠️ Una venta está guardada en este teléfono y se subirá cuando haya señal. No la registres de nuevo. (Toca para reintentar)</div>}<TurnoActivo tienda={tienda} seller={seller} sales={sales} cashMovements={cashMovements} fondo={opening?.fondo} checksDue={checksDue} params={params} onEmbajadoras={()=>{setTicketEmb("");setScreen("embajadoras");}} onCambios={()=>setScreen("cambios")} onNewSale={()=>{setCompra(null);setScreen("newSale");}} onChequeo={()=>setScreen("chequeo")} onSalidaCaja={()=>setScreen("salidaCaja")} onInsumos={()=>setScreen("insumos")} onVerStock={()=>setScreen("verStock")} onCierre={()=>setScreen("cierre")}/></>);
+  if(screen==="opening")return W(<Apertura tienda={tienda} seller={seller} onComplete={async data=>{setOpening(data);setScreen("shift");cargarVentasTurno(seller,tienda,new Date(),null);if(data.insumos)addFlag({titulo:"Insumos faltantes en apertura",detalle:data.insumos,tienda,nivel:"amarillo"});try{const r=await db.insert("turnos",{vendedora:seller,tienda,fondo_caja:data.fondo,foto_apertura:data.fotoTienda,foto_tablero_apertura:data.fotoTablero,insumos_faltantes:data.insumos,notas_apertura:data.notas,hora_apertura:data.hora});if(r&&r[0])setTurnoId(r[0].id);}catch(e){}}}/>);
+  if(screen==="shift")return W(<>{avisoPendiente&&<div onClick={async()=>{await ventasApi.reintentar();if(!ventasApi.pendientes().length)setAvisoPendiente(false);}} style={{background:"#FFF1DC",color:"#8A5A12",padding:"10px 16px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>⚠️ Una venta está guardada en este teléfono y se subirá cuando haya señal. No la registres de nuevo. (Toca para reintentar)</div>}<TurnoActivo tienda={tienda} seller={seller} sales={sales} ventasPrevias={ventasPrevias} cashMovements={cashMovements} fondo={opening?.fondo} checksDue={checksDue} params={params} onEmbajadoras={()=>{setTicketEmb("");setScreen("embajadoras");}} onCambios={()=>setScreen("cambios")} onNewSale={()=>{setCompra(null);setScreen("newSale");}} onChequeo={()=>setScreen("chequeo")} onSalidaCaja={()=>setScreen("salidaCaja")} onInsumos={()=>setScreen("insumos")} onVerStock={()=>setScreen("verStock")} onCierre={()=>setScreen("cierre")}/></>);
   if(screen==="newSale")return W(<NuevaVenta ofertas={ofertas} embajadoras={embajadoras} compra={compra} seller={seller} tienda={tienda} onSave={async s=>{
     const ticket=compra?compra.ticket:nuevoTicket(tienda);
     const {_socia,_descuentoPct,_clubRegistrado,...venta}=s; const v={...venta,ticket};
