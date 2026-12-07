@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 
 const SUPABASE_URL = "https://cwjfxuelbzlxingxylfp.supabase.co";
 const SUPABASE_KEY = "sb_publishable_4Mex1P359ZgUxk2VmS1iRA_oAVwjGmc";
@@ -462,7 +462,7 @@ function QuizDiario({seller,historial,onComplete}){
   const [mostrarRes,setMostrarRes]=useState(false);
   const [resultados,setResultados]=useState([]);
   const [terminado,setTerminado]=useState(false);
-  if(preguntas.length===0){onComplete([]);return null;}
+  if(preguntas.length===0)return <div style={{minHeight:"100vh",background:C.dark,display:"flex",alignItems:"center",justifyContent:"center",padding:24}}><button onClick={()=>onComplete([])} style={{...sBtn(C.orange,true),padding:"16px",fontSize:16,borderRadius:14}}>Comenzar turno →</button></div>;
   const q=preguntas[actual];
   const correctas=resultados.filter(r=>r.correcto).length;
   const responder=idx=>{
@@ -2790,7 +2790,22 @@ function TurnoCerrado({tienda,seller,sales}){
   );
 }
 
-export default function HindicaApp(){
+// Si algo falla, en vez de pantalla en blanco se muestra un botón para volver a cargar (el turno se recupera solo)
+class ProtectorErrores extends React.Component{
+  constructor(p){ super(p); this.state={error:null}; }
+  static getDerivedStateFromError(error){ return {error}; }
+  componentDidCatch(e){ try{ console.error(e); }catch(x){} }
+  render(){ if(!this.state.error)return this.props.children; return(
+    <div style={{minHeight:"100vh",background:"#2C3E36",display:"flex",flexDirection:"column",justifyContent:"center",padding:28,fontFamily:"system-ui,-apple-system,sans-serif",textAlign:"center"}}>
+      <div style={{fontSize:44}}>🙈</div>
+      <div style={{fontSize:20,fontWeight:800,color:"#fff",margin:"10px 0"}}>Algo falló en la app</div>
+      <div style={{fontSize:14,color:"rgba(255,255,255,0.7)",marginBottom:20}}>Tus ventas y tu turno están guardados. Toca el botón para volver.</div>
+      <button onClick={()=>window.location.reload()} style={{background:"#E07A3E",color:"#fff",border:"none",borderRadius:14,padding:"16px",fontSize:17,fontWeight:800,fontFamily:"inherit"}}>Volver a la app</button>
+      <div style={{fontSize:11,color:"rgba(255,255,255,0.4)",marginTop:16}}>{String(this.state.error&&this.state.error.message||"").slice(0,120)}</div>
+    </div>); }
+}
+export default function HindicaApp(){ return <ProtectorErrores><HindicaAppInterna/></ProtectorErrores>; }
+function HindicaAppInterna(){
   const [mode,setMode]         = useState("selector");
   const [screen,setScreen]     = useState("login");
   const [tienda,setTienda]     = useState("");
@@ -2853,7 +2868,8 @@ export default function HindicaApp(){
     const load=async()=>{
       try{
         ventasApi.reintentar();
-        const [v,t,s,a]=await Promise.all([db.get("vendedoras",{}),db.get("tiendas",{}),ventasApi.cargar(),db.get("alertas",{})]);
+        const hace2=new Date(); hace2.setDate(hace2.getDate()-2); hace2.setHours(0,0,0,0);
+        const [v,t,s,a]=await Promise.all([db.get("vendedoras",{}),db.get("tiendas",{}),ventasApi.cargar(`&created_at=gte.${encodeURIComponent(hace2.toISOString())}`),db.get("alertas",{})]);
         if(Array.isArray(v)){
           if(v.length>0)aplicarEquipo(v);
           else{ try{ const creadas=[]; for(const d of VENDEDORAS_DEFAULT)creadas.push(await cfgApi.insertar("vendedoras",{nombre:d.nombre,pin:d.pin,activa:true})); aplicarEquipo(creadas); }catch(e){} }
@@ -2876,14 +2892,31 @@ export default function HindicaApp(){
   useEffect(()=>{ if(mode==="duena"||screen==="embajadoras"||screen==="newSale") cargarEmbajadoras(); },[mode,screen]); // eslint-disable-line
   useEffect(()=>{ if(screen==="newSale"||mode==="duena") cargarOfertas(); },[screen,mode]); // eslint-disable-line
   useEffect(()=>{
+    // Si este teléfono ya entró antes, pasa altiro (sin esperar internet); el código se revisa por detrás.
+    const guardado=codigoRecordado();
+    if(guardado!==null) setAcceso("ok");
+    const limite=new Promise(res=>setTimeout(()=>res("tarde"),6000));
     (async()=>{
-      const guardado=codigoRecordado();
-      const r=await cfgApi.leer("config_app","&clave=eq.codigo_acceso");
-      if(r===null){ setAcceso(guardado!==null?"ok":"pedir"); return; }          // sin internet: deja pasar a quien ya había entrado
+      const r=await Promise.race([cfgApi.leer("config_app","&clave=eq.codigo_acceso"),limite]);
+      if(r==="tarde"||r===null){ if(guardado===null)setAcceso("pedir"); return; }   // señal lenta: no deja a nadie en pantalla negra
       const real=r[0]&&r[0].valor;
-      if(!real){ setAcceso("ok"); return; }                                       // aún no hay código configurado
-      setAcceso(guardado&&guardado.toLowerCase()===real.toLowerCase()?"ok":"pedir");
+      if(!real){ setAcceso("ok"); return; }                                          // aún no hay código configurado
+      if(guardado&&guardado.toLowerCase()===real.toLowerCase())setAcceso("ok");
+      else if(guardado===null)setAcceso("pedir");
+      // si el código cambió, se pedirá la próxima vez que se abra la app (no se saca a nadie en medio del turno)
+      else { try{ localStorage.removeItem("hindica_acceso"); }catch(e){} }
     })();
+  },[]);
+  // Actualización automática: si hay una versión nueva publicada, la app se recarga sola en un momento seguro
+  const [nuevaVersion,setNuevaVersion] = useState(false);
+  useEffect(()=>{
+    const actual=(document.querySelector('script[type="module"][src]')||{}).src||"";
+    if(!actual)return;
+    const revisar=async()=>{ try{ const r=await fetch("/?v="+Date.now(),{cache:"no-store"}); if(!r.ok)return; const h=await r.text(); const m=h.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/)||h.match(/<script[^>]+src="([^"]+)"[^>]+type="module"/); if(m&&!actual.endsWith(m[1]))setNuevaVersion(true); }catch(e){} };
+    revisar(); const t=setInterval(revisar,3*60*1000);
+    const vis=()=>{ if(document.visibilityState==="visible")revisar(); };
+    document.addEventListener("visibilitychange",vis);
+    return ()=>{ clearInterval(t); document.removeEventListener("visibilitychange",vis); };
   },[]);
   const cargarVentasTurno=async(sv,tv,inicio,tid)=>{
     await ventasApi.reintentar();
@@ -2988,7 +3021,9 @@ export default function HindicaApp(){
     return busy?mins>80:mins>120;
   })();
 
-  const W=c=><div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh"}}>{c}</div>;
+  const momentoSeguro=mode!=="vendedora"||["shift","cerrado"].includes(screen);
+  useEffect(()=>{ if(nuevaVersion&&momentoSeguro){ const t=setTimeout(()=>window.location.reload(),1500); return ()=>clearTimeout(t); } },[nuevaVersion,momentoSeguro]);
+  const W=c=><div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh"}}>{nuevaVersion&&<div onClick={()=>window.location.reload()} style={{background:"#2E7D4F",color:"#fff",padding:"10px 16px",fontSize:13,fontWeight:700,textAlign:"center",cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>🔄 Hay una versión nueva de la app · toca para actualizar</div>}{c}</div>;
 
   if(acceso==="revisando")return W(<div style={{minHeight:"100vh",background:C.dark}}/>);
   if(acceso==="pedir")return W(<Puerta onEntrar={v=>{recordarCodigo(v);setAcceso("ok");}}/>);
