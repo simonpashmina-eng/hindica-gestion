@@ -1222,6 +1222,7 @@ function StockTienda({tienda,seller,allStock,setAllStock,addFlag,onBack}){
     volver();
   };
 
+  if(modo==="contar")return <ConteoRapido tienda={tienda} seller={seller} allStock={allStock} setAllStock={setAllStock} addFlag={addFlag} onBack={m=>{setModo("ver");setMsg(m||"");}}/>;
   if(modo==="planilla")return <PlanillaStock ubicaciones={[tienda]} inicial={tienda} quien={seller} allStock={allStock} setAllStock={setAllStock} addFlag={addFlag} onBack={()=>setModo("ver")}/>;
   if(modo==="nuevo")return <AgregarStock destino={tienda} onBack={()=>setModo("recibir")} onSave={item=>{
     setAllStock(prev=>[...prev,{...item,ubicacion:tienda}]);
@@ -1365,6 +1366,112 @@ function Reposicion({tiendas,allStock}){
   </>);
 }
 
+// ─── CONTEO RÁPIDO (a ciegas): producto + cantidad, como la planilla rápida ───
+function ConteoRapido({tienda,seller,allStock,setAllStock,addFlag,onBack}){
+  const [cnt,setCnt]=useState({});
+  const [busca,setBusca]=useState("");
+  const [guardando,setGuardando]=useState(false);
+  const [error,setError]=useState("");
+  const k=(p,v)=>`${p}|${v||""}`;
+  const catalogo=[...Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.map(p=>({categoria:c,producto:p,tipo:"ropa"}))),...JOYERIA_ITEMS.map(p=>({categoria:"Joyería",producto:p,tipo:"joyeria"}))];
+  const enTienda=allStock.filter(s=>s.ubicacion===tienda&&s.cantidad>0);
+  const esperado=(p,v)=>enTienda.filter(s=>s.producto===p&&(s.version||"")===(v||"")).reduce((a,s)=>a+s.cantidad,0);
+  const otros=[...new Set(enTienda.filter(s=>!catalogo.some(c=>c.producto===s.producto)).map(s=>k(s.producto,s.version)))].map(key=>{const i=key.indexOf("|");const p=key.slice(0,i),v=key.slice(i+1);const s0=enTienda.find(s=>s.producto===p&&(s.version||"")===v);return {categoria:"Otros",catOrig:s0.categoria||"",producto:p,tipo:s0.tipo,version:v};});
+  const filas=[...catalogo.map(c=>({...c,versiones:tieneVersion(c.categoria)?["","unica"]:[""]})),...otros.map(o=>({...o,versiones:[o.version]}))];
+  const celdas=filas.flatMap(f=>f.versiones.map(v=>({...f,version:v})));
+  const val=(p,v)=>cnt[k(p,v)]??"";
+  const contadas=celdas.filter(c=>val(c.producto,c.version)!=="").length;
+  const guardar=async()=>{
+    const sinContar=celdas.filter(c=>val(c.producto,c.version)===""&&esperado(c.producto,c.version)>0).length;
+    if(sinContar&&!window.confirm(`Hay ${sinContar} ${sinContar===1?"producto que debería":"productos que deberían"} estar en la tienda y no ${sinContar===1?"lo":"los"} contaste. ¿Se guardan como 0 (no hay ninguno)?`))return;
+    const lineas=celdas.map(c=>{const e=esperado(c.producto,c.version);const r=val(c.producto,c.version);const n=r===""?0:Number(r)||0;return {...c,esperado:e,contado:n,dif:n-e,precio:precioDe({...c,categoria:c.catOrig!==undefined?c.catOrig:c.categoria})};}).filter(l=>l.esperado>0||l.contado>0);
+    const difs=lineas.filter(l=>l.dif!==0);
+    const faltan=difs.filter(l=>l.dif<0), sobran=difs.filter(l=>l.dif>0);
+    const nF=faltan.reduce((a,l)=>a-l.dif,0), vF=faltan.reduce((a,l)=>a-l.dif*l.precio,0);
+    const nS=sobran.reduce((a,l)=>a+l.dif,0), vS=sobran.reduce((a,l)=>a+l.dif*l.precio,0);
+    const vE=lineas.reduce((a,l)=>a+l.esperado*l.precio,0), vC=lineas.reduce((a,l)=>a+l.contado*l.precio,0);
+    setGuardando(true); setError("");
+    if(difs.length){
+      stockDb.silencio=true;
+      const ok=await setAllStock(prev=>{
+        const u=prev.filter(s=>!(s.ubicacion===tienda&&difs.some(l=>l.producto===s.producto&&(s.version||"")===(l.version||""))));
+        difs.forEach(l=>{ if(l.contado>0) u.push({id:nuevoIdStock(),tipo:l.tipo,categoria:l.tipo==="joyeria"?"":(l.catOrig!==undefined?l.catOrig:l.categoria),producto:l.producto,version:l.version||"",colorBase:SURTIDO,estampado:"-",colorAcento:"-",foto:null,cantidad:l.contado,ubicacion:tienda,fechaIngreso:new Date()}); });
+        return u;
+      });
+      stockDb.silencio=false;
+      if(ok===false){ setGuardando(false); setError(`No se pudo guardar el conteo en el sistema. Vuelve a tocar Guardar. Detalle: ${stockDb.ultimoError||""}`); return; }
+      const nom=l=>`${l.producto}${l.version==="unica"?` (${VERS.u})`:""}`;
+      const linea=l=>`${nom(l)}: debería ${l.esperado}, contó ${l.contado} (${l.dif>0?"+":""}${l.dif}${l.precio?` · ${fmt(Math.abs(l.dif)*l.precio)}`:""})`;
+      addFlag({titulo:nF?`Conteo ${tienda}: faltan ${nF}${vF?` (${fmt(vF)})`:""}`:`Conteo ${tienda}: sobran ${nS}`,detalle:`Conteo de ${seller}. `+(faltan.length?"FALTAN: "+faltan.map(linea).join(" · ")+". ":"")+(sobran.length?"SOBRAN: "+sobran.map(linea).join(" · "):""),tienda,nivel:nF?"rojo":"amarillo"});
+    }
+    try{ await cfgApi.insertar("conteos",{tienda,vendedora:seller,lineas:lineas.map(({producto,version,esperado,contado,precio})=>({producto,version,esperado,contado,precio})),faltan:nF,valor_faltan:vF,sobran:nS,valor_sobran:vS,valor_esperado:vE,valor_contado:vC}); }catch(e){}
+    setGuardando(false);
+    onBack(difs.length?`Conteo guardado. ${nF?`Faltan ${nF}`:""}${nF&&nS?" y ":""}${nS?`sobran ${nS}`:""} según las ventas registradas: se avisó a la dueña. Si olvidaste registrar una venta, regístrala ahora.`:"✓ Conteo guardado: todo cuadra con las ventas.");
+  };
+  const inp=ch=>({width:50,height:36,textAlign:"center",fontSize:17,fontWeight:900,border:`2px solid ${ch?C.green:C.border}`,borderRadius:8,fontFamily:"inherit",padding:0,background:C.white,color:C.text});
+  const caja=(p,v)=>{const x=val(p,v);return <input type="number" inputMode="numeric" placeholder="?" value={x} onChange={e=>{const t=e.target.value;setCnt(q=>({...q,[k(p,v)]:t===""?"":String(Math.max(0,parseInt(t,10)||0))}));}} style={inp(x!=="")}/>;};
+  let uc=null;
+  return(
+    <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:110}}>
+      <Header title="🔢 Contar stock" subtitle={`${seller} · ${tienda}`} color={C.dark} onBack={()=>{ if(contadas&&!window.confirm("¿Salir sin guardar el conteo?"))return; onBack(""); }}/>
+      <div style={{padding:"16px 14px 0"}}>
+        <div style={{...sCard({padding:12}),background:"#FEF8F3"}}><div style={{fontSize:13,lineHeight:1.5}}>Cuenta lo que hay en la tienda y escribe el número de cada producto. La ropa tiene dos columnas: <b>{VERS.n}</b> y <b>{VERS.u}</b>. Deja vacío lo que no hay. La app lo compara con lo que debería haber según las ventas.</div></div>
+        <input style={{...sInput,marginBottom:10}} placeholder="🔍 Buscar producto…" value={busca} onChange={e=>setBusca(e.target.value)}/>
+        <div style={{fontSize:12,color:C.muted,marginBottom:6,fontWeight:600}}>{contadas} contados</div>
+        <div style={{borderRadius:12,overflow:"hidden",border:`1px solid ${C.border}`,marginBottom:12}}>
+          {filas.filter(f=>!busca||f.producto.toLowerCase().includes(busca.toLowerCase())).map(f=>{ const h=f.categoria!==uc; uc=f.categoria; const dos=f.versiones.length===2; return(
+            <div key={f.categoria+f.producto+f.versiones.join()}>
+              {h&&<div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",letterSpacing:"1px",display:"flex",justifyContent:"space-between"}}><span>{f.categoria}</span>{dos&&<span style={{display:"flex",gap:6}}><span style={{width:50,textAlign:"center"}}>{VERS.n}</span><span style={{width:50,textAlign:"center",color:C.purple}}>{VERS.u}</span></span>}</div>}
+              <div style={{display:"flex",alignItems:"center",gap:6,padding:"7px 10px",borderBottom:`1px solid ${C.border}`,background:C.white}}>
+                <div style={{flex:1,minWidth:0,fontSize:13,fontWeight:700}}>{f.producto}{!dos&&f.versiones[0]==="unica"?<span style={{color:C.purple}}> · {VERS.u}</span>:null}</div>
+                {f.versiones.map(v=><span key={v||"n"}>{caja(f.producto,v)}</span>)}
+              </div>
+            </div>);})}
+        </div>
+        {error&&<div style={{background:"#FDECEA",color:C.red,borderRadius:12,padding:"12px 14px",fontSize:14,fontWeight:600}}>{error}</div>}
+      </div>
+      <div style={{position:"fixed",left:0,right:0,bottom:0,padding:"12px 14px 18px",background:"rgba(247,243,238,0.96)",borderTop:`1px solid ${C.border}`,maxWidth:480,margin:"0 auto"}}>
+        <button onClick={guardar} disabled={guardando} style={{...sBtn(C.green,true),padding:"16px",fontSize:16,borderRadius:14}}>{guardando?"Guardando…":"✓ Guardar conteo"}</button>
+      </div>
+    </div>
+  );
+}
+
+// ─── CONTEOS: historial de conteos de stock, con diferencias y su valor ───
+function Conteos({tiendas}){
+  const [lista,setLista]=useState(null);
+  const [tienda,setTienda]=useState("");
+  const [abierto,setAbierto]=useState(null);
+  useEffect(()=>{ cfgApi.leer("conteos","&order=id.desc&limit=80").then(r=>setLista(r||[])).catch(()=>setLista([])); },[]);
+  const vis=(lista||[]).filter(c=>!tienda||c.tienda===tienda);
+  return(<>
+    <div style={sCard({padding:12})}>
+      <div style={{fontSize:16,fontWeight:800,marginBottom:4}}>🔢 Conteos de stock</div>
+      <div style={{fontSize:12,color:C.muted,marginBottom:10}}>Cada conteo compara lo que contó la vendedora con lo que debería haber (stock − ventas registradas). Toca uno para ver el detalle.</div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:6}}>{["",...tiendas].map(t=><TagBtn key={t||"todas"} label={t||"Todas"} active={tienda===t} color={C.dark} bgActive="#EEF4F1" onClick={()=>setTienda(t)}/>)}</div>
+    </div>
+    {lista===null?<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:13,padding:30}}>Cargando…</div>
+    :vis.length===0?<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:14,padding:30}}>Aún no hay conteos{tienda?` en ${tienda}`:""}.</div>
+    :vis.map(c=>{ const f=c.created_at?new Date(c.created_at):null; const ls=Array.isArray(c.lineas)?c.lineas:[]; const difs=ls.filter(l=>l.contado!==l.esperado); const open=abierto===c.id; return(
+      <div key={c.id} style={sCard({borderLeft:`4px solid ${c.faltan?C.red:c.sobran?C.gold:C.green}`})}>
+        <div onClick={()=>setAbierto(open?null:c.id)} style={{cursor:"pointer"}}>
+          <div style={{display:"flex",justifyContent:"space-between",gap:8}}>
+            <div><div style={{fontSize:15,fontWeight:800}}>{c.tienda}</div><div style={{fontSize:12,color:C.muted}}>{c.vendedora}{f?` · ${fmtDate(f)} ${fmtTime(f)}`:""}</div></div>
+            <div style={{textAlign:"right",fontSize:13,fontWeight:800,color:c.faltan?C.red:c.sobran?C.gold:C.green}}>{c.faltan?`Faltan ${c.faltan}`:c.sobran?`Sobran ${c.sobran}`:"✓ Cuadra"}{c.valor_faltan?<div>{fmt(c.valor_faltan)}</div>:null}</div>
+          </div>
+          <div style={{fontSize:12,color:C.muted,marginTop:6}}>Debería haber {fmt(c.valor_esperado||0)} · contado {fmt(c.valor_contado||0)}</div>
+        </div>
+        {open&&<div style={{marginTop:10,borderTop:`1px solid ${C.border}`,paddingTop:8}}>
+          <div style={{display:"flex",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",padding:"4px 0"}}><div style={{flex:1}}>Producto</div><div style={{width:56,textAlign:"center"}}>Debería</div><div style={{width:50,textAlign:"center"}}>Contó</div><div style={{width:72,textAlign:"right"}}>Dif.</div></div>
+          {[...difs,...ls.filter(l=>l.contado===l.esperado)].map((l,i)=>{ const d=l.contado-l.esperado; return(
+            <div key={i} style={{display:"flex",fontSize:13,padding:"5px 0",borderBottom:`1px solid ${C.border}`,color:d<0?C.red:d>0?C.gold:C.text}}>
+              <div style={{flex:1,minWidth:0}}>{l.producto}{l.version==="unica"?` (${VERS.u})`:""}</div><div style={{width:56,textAlign:"center"}}>{l.esperado}</div><div style={{width:50,textAlign:"center",fontWeight:700}}>{l.contado}</div><div style={{width:72,textAlign:"right",fontWeight:700}}>{d?`${d>0?"+":""}${d}`:"✓"}{d&&l.precio?<div style={{fontSize:11,fontWeight:400}}>{fmt(Math.abs(d)*l.precio)}</div>:null}</div>
+            </div>);})}
+        </div>}
+      </div>);})}
+  </>);
+}
+
 // ─── APERTURAS: fotos de la tienda abierta y del tablero, por día ───
 function Aperturas({tiendas}){
   const [dia,setDia]=useState(hoyISO());
@@ -1480,7 +1587,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
     setSubScreen("");
   };
 
-  const tabs=[{id:"hoy",label:"Resumen"},{id:"alertas",label:`Alertas${allFlags.length>0?` (${allFlags.length})`:""}`},{id:"aperturas",label:"📸 Aperturas"},{id:"ventas",label:"Ventas"},{id:"inventario",label:"Inventario"},{id:"socias",label:"Socias"},{id:"formacion",label:"Formación"},{id:"embajadoras",label:"Embajadoras"},{id:"sueldos",label:"Sueldos"},{id:"reposicion",label:"Reposición"},{id:"config",label:"⚙️"}];
+  const tabs=[{id:"hoy",label:"Resumen"},{id:"alertas",label:`Alertas${allFlags.length>0?` (${allFlags.length})`:""}`},{id:"aperturas",label:"📸 Aperturas"},{id:"conteos",label:"🔢 Conteos"},{id:"ventas",label:"Ventas"},{id:"inventario",label:"Inventario"},{id:"socias",label:"Socias"},{id:"formacion",label:"Formación"},{id:"embajadoras",label:"Embajadoras"},{id:"sueldos",label:"Sueldos"},{id:"reposicion",label:"Reposición"},{id:"config",label:"⚙️"}];
   const resP=resumenVentas(ventasP);
   const porVendedora=[...new Set(ventasP.map(s=>s.vendedora).filter(Boolean))].map(n=>({n,...resumenVentas(ventasP.filter(s=>s.vendedora===n))})).sort((a,b)=>b.total-a.total);
 
@@ -1601,6 +1708,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
         </>}
 
         {tab==="aperturas"&&<Aperturas tiendas={tiendas}/>}
+        {tab==="conteos"&&<Conteos tiendas={tiendas}/>}
 
         {tab==="embajadoras"&&<PanelEmbajadoras embajadoras={embajadoras} setEmbajadoras={setEmbajadoras} allSales={allSales} params={params}/>}
 
