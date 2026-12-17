@@ -1390,6 +1390,7 @@ function ConteoRapido({tienda,seller,allStock,setAllStock,addFlag,onBack}){
   const [busca,setBusca]=useState("");
   const [guardando,setGuardando]=useState(false);
   const [error,setError]=useState("");
+  const [aviso,setAviso]=useState(0);   // productos sin contar: se pregunta en pantalla (algunos navegadores bloquean los avisos emergentes)
   const k=(p,v)=>`${p}|${v||""}`;
   const catalogo=[...Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.map(p=>({categoria:c,producto:p,tipo:"ropa"}))),...JOYERIA_ITEMS.map(p=>({categoria:"Joyería",producto:p,tipo:"joyeria"}))];
   const enTienda=allStock.filter(s=>s.ubicacion===tienda&&s.cantidad>0);
@@ -1399,9 +1400,10 @@ function ConteoRapido({tienda,seller,allStock,setAllStock,addFlag,onBack}){
   const celdas=filas.flatMap(f=>f.versiones.map(v=>({...f,version:v})));
   const val=(p,v)=>cnt[k(p,v)]??"";
   const contadas=celdas.filter(c=>val(c.producto,c.version)!=="").length;
-  const guardar=async()=>{
+  const guardar=async(forzar=false)=>{
     const sinContar=celdas.filter(c=>val(c.producto,c.version)===""&&esperado(c.producto)>0).length;
-    if(sinContar&&!window.confirm(`Hay ${sinContar} ${sinContar===1?"producto que debería":"productos que deberían"} estar en la tienda y no ${sinContar===1?"lo":"los"} contaste. ¿Se guardan como 0 (no hay ninguno)?`))return;
+    if(sinContar&&forzar!==true){ setAviso(sinContar); return; }
+    setAviso(0);
     const lineas=celdas.map(c=>{const e=esperado(c.producto);const r=val(c.producto,c.version);const n=r===""?0:Number(r)||0;return {...c,esperado:e,contado:n,dif:n-e,precio:precioDe({...c,categoria:c.catOrig!==undefined?c.catOrig:c.categoria})};}).filter(l=>l.esperado>0||l.contado>0);
     const difs=lineas.filter(l=>l.dif!==0);
     const faltan=difs.filter(l=>l.dif<0), sobran=difs.filter(l=>l.dif>0);
@@ -1448,7 +1450,14 @@ function ConteoRapido({tienda,seller,allStock,setAllStock,addFlag,onBack}){
         {error&&<div style={{background:"#FDECEA",color:C.red,borderRadius:12,padding:"12px 14px",fontSize:14,fontWeight:600}}>{error}</div>}
       </div>
       <div style={{position:"fixed",left:0,right:0,bottom:0,padding:"12px 14px 18px",background:"rgba(247,243,238,0.96)",borderTop:`1px solid ${C.border}`,maxWidth:480,margin:"0 auto"}}>
-        <button onClick={guardar} disabled={guardando} style={{...sBtn(C.green,true),padding:"16px",fontSize:16,borderRadius:14}}>{guardando?"Guardando…":"✓ Guardar conteo"}</button>
+        {aviso>0&&<div style={{background:"#FFF6E0",border:`1.5px solid ${C.orange}`,borderRadius:12,padding:12,marginBottom:10}}>
+          <div style={{fontSize:14,fontWeight:700,marginBottom:10}}>Hay {aviso} {aviso===1?"producto que debería":"productos que deberían"} estar en la tienda y no {aviso===1?"lo":"los"} contaste. ¿Se guardan como 0 (no hay ninguno)?</div>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>setAviso(0)} style={{...sBtn(C.border,true),color:C.text,padding:"12px",fontSize:14}}>Seguir contando</button>
+            <button onClick={()=>guardar(true)} style={{...sBtn(C.orange,true),padding:"12px",fontSize:14}}>Sí, guardar</button>
+          </div>
+        </div>}
+        <button onClick={()=>guardar(false)} disabled={guardando} style={{...sBtn(C.green,true),padding:"16px",fontSize:16,borderRadius:14}}>{guardando?"Guardando…":"✓ Guardar conteo"}</button>
       </div>
     </div>
   );
