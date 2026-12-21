@@ -104,7 +104,7 @@ const fechaVenta = s => {
 };
 // Ventas: se cargan SIN fotos (livianas). Las fotos solo se piden en "Reposición".
 const COLS_VENTA="id,turno_id,vendedora,tienda,categoria,producto,color_base,estampado,color_acento,precio,medio_pago,hora,created_at,ticket,codigo_embajadora,descuento,version";
-const COLS_OPCIONALES=["cliente_id","ticket","codigo_embajadora","descuento","numero_socia","version"];
+const COLS_OPCIONALES=["cliente_id","ticket","codigo_embajadora","descuento","numero_socia","nombre_socia","version"];
 const ventaLocal = r => ({...r, colorBase:r.colorBase||r.color_base, colorAcento:r.colorAcento||r.color_acento, pago:r.pago||r.medio_pago});
 const ventasApi = {
   async cargar(filtro=""){
@@ -139,7 +139,11 @@ const ventasApi = {
       const r=await fetch(`${SUPABASE_URL}/rest/v1/ventas`,{method:"POST",headers:{...stockHeaders,Prefer:"return=minimal"},body:JSON.stringify(fila)});
       if(r.ok||r.status===409) return true;
       const t=await r.text();
-      if(COLS_OPCIONALES.some(c=>t.includes(c))){ const sin={...fila}; COLS_OPCIONALES.forEach(c=>{ if(t.includes(c)||c!=="cliente_id")delete sin[c]; }); const r2=await fetch(`${SUPABASE_URL}/rest/v1/ventas`,{method:"POST",headers:{...stockHeaders,Prefer:"return=minimal"},body:JSON.stringify(sin)}); return r2.ok||r2.status===409; }
+      // Si falta una columna opcional en la base, se quita solo esa y se reintenta (de a una)
+      if(COLS_OPCIONALES.some(c=>t.includes(c))){ const sin={...fila}; let txt=t;
+        for(let i=0;i<COLS_OPCIONALES.length;i++){ const falta=COLS_OPCIONALES.filter(c=>txt.includes(`'${c}'`)||txt.includes(`"${c}"`)||txt.includes(`.${c} `)||txt.includes(` ${c} `)); if(!falta.length){ COLS_OPCIONALES.forEach(c=>{ if(txt.includes(c)||c!=="cliente_id")delete sin[c]; }); } else falta.forEach(c=>delete sin[c]);
+          const r2=await fetch(`${SUPABASE_URL}/rest/v1/ventas`,{method:"POST",headers:{...stockHeaders,Prefer:"return=minimal"},body:JSON.stringify(sin)}); if(r2.ok||r2.status===409)return true; txt=await r2.text(); if(!COLS_OPCIONALES.some(c=>txt.includes(c)&&c in sin))return false; }
+        return false; }
       return false;
     }catch(e){ return false; }
   },
@@ -192,6 +196,8 @@ const ROPA_ITEMS = {
   "Outlet":["Falda corta elástica (outlet)","Falda corta envolvente (outlet)","Vestido San (outlet)","Vestido largo lazo (outlet)","Kimono largo (outlet)","Kimono corto (outlet)","Blusa manga larga (outlet)","Blusa manga corta (outlet)","Camisa de hombre (outlet)","Bolero manga larga (outlet)","Bolero manga corta (outlet)","Otra prenda (outlet)"],
 };
 const PRECIO_OUTLET = 10000;   // todas las prendas outlet a $10.000
+// Productos sin descuento de socia (como el outlet) y su precio fijo si la dueña no puso otro en la lista
+const SIN_DESCUENTO = {"Top reversible":10000};
 // Dos versiones de precio para la ropa (según el material). Los nombres y precios se editan en ⚙️
 const CON_VERSION = ["Faldas","Tops","Pantalones","Vestidos"];
 const tieneVersion = cat => CON_VERSION.includes(cat);
@@ -205,7 +211,7 @@ const cortoV = v => { const k=keyV(v); const nom=VERS[k]||""; return nom===VERS_
 const sufV = it => (it&&(tieneVersion(it.categoria)||it.version))?` (${nombreVersion(it.version)})`:"";
 let PRECIOS = {};   // producto -> {n: precio normal, u: precio única}
 const nombreVersion = v => VERS[keyV(v)];
-const precioDe = it => { const p=PRECIOS[it.producto]; if(it.categoria==="Outlet")return (p&&p.n)||PRECIO_OUTLET; if(!p)return 0; return (p.n||p[keyV(it.version)])||0; };
+const precioDe = it => { const p=PRECIOS[it.producto]; if(it.categoria==="Outlet")return (p&&p.n)||PRECIO_OUTLET; if(SIN_DESCUENTO[it.producto])return (p&&p.n)||SIN_DESCUENTO[it.producto]; if(!p)return 0; return (p.n||p[keyV(it.version)])||0; };
 // Ajusta el total de un producto en un lugar sin perder el reparto por grupo (2025 / 2026 / Sari) que lleva la dueña
 const ajustarTotal = (lista,ubic,producto,nuevo,base) => {
   const u=lista.map(s=>({...s}));
@@ -327,26 +333,35 @@ function comprimirFoto(file){
   });
 }
 
-function FotoInput({label,value,onChange,required=false}){
-  const ref=useRef();
+function FotoInput({label,value,onChange,required=false,galeria=false}){   // galeria: deja elegir entre cámara y galería (fotos de productos). Sin galeria: solo cámara (aperturas, chequeos, cierres)
+  const ref=useRef(); const refG=useRef();
   const handle=e=>{const file=e.target.files[0];if(!file)return;comprimirFoto(file).then(onChange);e.target.value="";};
   return(
     <div style={{marginBottom:16}}>
       <div style={{fontSize:12,fontWeight:700,color:C.muted,marginBottom:8,textTransform:"uppercase",letterSpacing:"0.5px"}}>{label}{required&&<span style={{color:C.red}}> *</span>}</div>
       <input ref={ref} type="file" accept="image/*" capture="environment" style={{display:"none"}} onChange={handle}/>
+      {galeria&&<input ref={refG} type="file" accept="image/*" style={{display:"none"}} onChange={handle}/>}
       {value?(
         <div>
           <img src={value} alt="" style={{width:"100%",borderRadius:12,maxHeight:200,objectFit:"cover",display:"block"}}/>
           <div style={{display:"flex",gap:8,marginTop:8}}>
-            <button onClick={()=>ref.current.click()} style={{...sBtn(C.dark),padding:"8px 16px",fontSize:13,borderRadius:8,flex:1}}>📷 Cambiar</button>
+            <button onClick={()=>ref.current.click()} style={{...sBtn(C.dark),padding:"8px 16px",fontSize:13,borderRadius:8,flex:1}}>📷 {galeria?"Cámara":"Cambiar"}</button>
+            {galeria&&<button onClick={()=>refG.current.click()} style={{...sBtn(C.dark),padding:"8px 16px",fontSize:13,borderRadius:8,flex:1}}>🖼️ Galería</button>}
             <button onClick={()=>onChange(null)} style={{...sBtn(C.red),padding:"8px 16px",fontSize:13,borderRadius:8}}>✕</button>
           </div>
+        </div>
+      ):galeria?(
+        <div style={{display:"flex",gap:10}}>
+          {[["📷","Sacar foto",ref],["🖼️","Elegir de la galería",refG]].map(([ic,t,r])=>(
+            <div key={t} onClick={()=>r.current.click()} style={{flex:1,border:`2px dashed ${C.orange}`,borderRadius:14,padding:"20px 10px",textAlign:"center",cursor:"pointer",background:"#FEF8F3"}}>
+              <div style={{fontSize:34,marginBottom:6}}>{ic}</div>
+              <div style={{fontSize:14,fontWeight:700,color:C.orange}}>{t}</div>
+            </div>))}
         </div>
       ):(
         <div onClick={()=>ref.current.click()} style={{border:`2px dashed ${C.orange}`,borderRadius:14,padding:"28px 20px",textAlign:"center",cursor:"pointer",background:"#FEF8F3"}}>
           <div style={{fontSize:40,marginBottom:8}}>📷</div>
-          <div style={{fontSize:15,fontWeight:700,color:C.orange}}>Toca para agregar foto</div>
-          <div style={{fontSize:12,color:C.muted,marginTop:4}}>Cámara o galería</div>
+          <div style={{fontSize:15,fontWeight:700,color:C.orange}}>Toca para sacar la foto</div>
         </div>
       )}
     </div>
@@ -920,7 +935,7 @@ function AgregarStock({onSave,onBack,tiendas,destino}){
             <div style={{fontSize:16,fontWeight:800,marginBottom:12}}>Producto</div>
             <div style={{display:"flex",flexWrap:"wrap",gap:8}}>{todosProductos.map(p=><TagBtn key={p} label={p} active={producto===p} color={C.dark} bgActive="#EEF4F1" onClick={()=>setProducto(p)}/>)}</div>
           </div>}
-          {tipo==="joyeria"&&producto&&<div style={sCard()}><FotoInput label="Foto del modelo (obligatoria para joyería)" value={foto} onChange={setFoto} required/></div>}
+          {tipo==="joyeria"&&producto&&<div style={sCard()}><FotoInput galeria label="Foto del modelo (obligatoria para joyería)" value={foto} onChange={setFoto} required/></div>}
           {producto&&<div style={sCard()}>
             <div style={{fontSize:16,fontWeight:800,marginBottom:12}}>Color base</div>
             <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:tipo==="ropa"?16:0}}>{COLORES.map(c=><TagBtn key={c} label={c} active={colorBase===c} onClick={()=>setColorBase(c)}/>)}</div>
@@ -1730,7 +1745,11 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
           </div>
           <div style={sCard()}>
             <div style={{fontSize:15,fontWeight:800,marginBottom:6}}>Clave del Club en este equipo</div>
-            <div style={{fontSize:13,color:C.muted,marginBottom:10}}>Las vendedoras la ingresan una vez por teléfono o tablet al registrar una venta. Si cambias la clave del equipo en Supabase, bórrala aquí para que la pidan de nuevo.</div>
+            <div style={{fontSize:13,color:C.muted,marginBottom:10}}>Las vendedoras <b>no</b> necesitan la clave: al vender a una socia anotan su nombre y eligen 20% (primera compra) o 5%. Solo en el teléfono donde guardes la clave se puede buscar a la socia con sus datos.</div>
+            <div style={{display:"flex",gap:8,marginBottom:10}}>
+              <input id="claveClubDuena" type="password" style={sInput} placeholder={clubClave.get()?"Guardada en este equipo ✓":"Clave del Club"}/>
+              <button onClick={async()=>{ const el=document.getElementById("claveClubDuena"); const v=(el&&el.value||"").trim(); if(!v)return; const r=await clubRpc("club_buscar",{p_clave:v,p_numero:0}); if(r.error&&r.error.startsWith("Clave"))return alert(r.error); clubClave.set(v); el.value=""; alert("Clave guardada en este equipo ✓"); }} style={{...sBtn(C.purple),padding:"12px 16px"}}>Guardar</button>
+            </div>
             <button onClick={()=>{clubClave.set("");alert("Clave del Club borrada en este equipo.");}} style={{...sBtn(C.dark),fontSize:14,padding:"10px 16px"}}>Borrar clave de este equipo</button>
           </div>
         </>}
@@ -1876,7 +1895,7 @@ function ListaPrecios({onCambio}){
   const set=(prod,k,v)=>setP(x=>({...x,[prod]:{...(x[prod]||{}),[k]:v===""?undefined:Math.max(0,parseInt(v,10)||0)}}));
   const guardar=async()=>{ try{ await cfgApi.guardarClave("precios",JSON.stringify(p)); await cfgApi.guardarClave("nombres_grupos",JSON.stringify(nombres)); PRECIOS=JSON.parse(JSON.stringify(p)); VERS={n:nombres.n||VERS_DEF.n,p:nombres.p||VERS_DEF.p,u:nombres.u||VERS_DEF.u}; onCambio&&onCambio(); setMsg({ok:true,msg:"✓ Precios guardados."}); }catch(e){ setMsg({ok:false,msg:"No se pudo guardar. Revisa la conexión."}); } };
   const cats=[...Object.keys(ROPA_ITEMS),"Joyería"];
-  const faltan=Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.filter(pr=>c!=="Outlet"&&(!p[pr]||!p[pr].n))).length;
+  const faltan=Object.entries(ROPA_ITEMS).flatMap(([c,ps])=>ps.filter(pr=>c!=="Outlet"&&!SIN_DESCUENTO[pr]&&(!p[pr]||!p[pr].n))).length;
   const inp={width:70,height:36,textAlign:"right",fontSize:14,fontWeight:700,border:`1.5px solid ${C.border}`,borderRadius:8,padding:"0 8px",fontFamily:"inherit",background:C.white,color:C.text};
   return(
     <div style={sCard({border:`2px solid ${C.gold}`})}>
@@ -1893,8 +1912,8 @@ function ListaPrecios({onCambio}){
           {cats.map(c=>{ const prods=c==="Joyería"?JOYERIA_ITEMS:ROPA_ITEMS[c]; const dos=tieneVersion(c); return(<div key={c}>
             <div style={{background:"#F0EDE8",padding:"5px 10px",fontSize:11,fontWeight:800,color:C.muted,textTransform:"uppercase",display:"flex",justifyContent:"space-between"}}><span>{c}</span><span style={{width:70,textAlign:"center"}}>Precio</span></div>
             {prods.map(pr=>(<div key={pr} style={{display:"flex",alignItems:"center",gap:6,padding:"6px 10px",borderBottom:`1px solid ${C.border}`,background:C.white}}>
-              <div style={{flex:1,minWidth:0,fontSize:13,fontWeight:600}}>{pr}</div>
-              {[VERSIONES[0]].map(({id,k})=><input key={k} type="number" inputMode="numeric" placeholder={c==="Outlet"?String(PRECIO_OUTLET):"$"} value={p[pr]?.[k]??""} onChange={e=>set(pr,k,e.target.value)} style={{...inp,borderColor:id==="unica"?"#D9CDE8":C.border}}/>)}
+              <div style={{flex:1,minWidth:0,fontSize:13,fontWeight:600}}>{pr}{SIN_DESCUENTO[pr]&&<span style={{fontSize:11,color:C.muted,fontWeight:500}}> · sin descuento</span>}</div>
+              {[VERSIONES[0]].map(({id,k})=><input key={k} type="number" inputMode="numeric" placeholder={c==="Outlet"?String(PRECIO_OUTLET):SIN_DESCUENTO[pr]?String(SIN_DESCUENTO[pr]):"$"} value={p[pr]?.[k]??""} onChange={e=>set(pr,k,e.target.value)} style={{...inp,borderColor:id==="unica"?"#D9CDE8":C.border}}/>)}
             </div>))}
           </div>);})}
         </div>
@@ -2534,7 +2553,12 @@ function ClubCaja({tienda,club,setClub}){
   const [cargando,setCargando]=useState(false);
   const [msg,setMsg]=useState("");
   const [regaloOk,setRegaloOk]=useState(false);
+  const [nomS,setNomS]=useState(""); const [numS,setNumS]=useState(""); const [primera,setPrimera]=useState(null);
   const socia=club.socia;
+  // Sin clave (teléfonos de vendedoras): se anota el nombre de la socia y se elige el descuento. No se leen datos de socias.
+  const confirmarSimple=()=>{ const n=nomS.trim(); if(!n||primera===null)return;
+    const num=/^\d{1,6}$/.test(numS.trim())?Number(numS.trim()):null;
+    setClub({decidido:true,socia:{manual:true,numero:num,nombre:n,primer_nombre:n.split(" ")[0],bienvenida_disponible:primera}}); };
 
   const guardarClave=async()=>{
     setMsg(""); setCargando(true);
@@ -2548,7 +2572,7 @@ function ClubCaja({tienda,club,setClub}){
     setMsg(""); setCargando(true);
     const r=await clubRpc("club_buscar",/^\d{4,6}$/.test(v)?{p_clave:clave,p_numero:Number(v)}:{p_clave:clave,p_rut:v});
     setCargando(false);
-    if(!r.ok){ if(r.error&&r.error.startsWith("Clave")){clubClave.set("");setClave("");} return setMsg(r.error); }
+    if(!r.ok){ if(r.error&&r.error.startsWith("Clave")){clubClave.set("");setClave("");return;} return setMsg(r.error); }
     setClub({decidido:true,socia:r.socia});
   };
   const regalo=async()=>{
@@ -2563,12 +2587,13 @@ function ClubCaja({tienda,club,setClub}){
     <div style={sCard({border:`2px solid ${C.purple}`})}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
         <div>
-          <div style={{fontSize:12,color:C.muted,fontWeight:700}}>SOCIA N° {socia.numero}</div>
+          <div style={{fontSize:12,color:C.muted,fontWeight:700}}>SOCIA{socia.numero?` N° ${socia.numero}`:""}</div>
           <div style={{fontSize:22,fontWeight:900,color:C.purple}}>{socia.nombre}</div>
         </div>
         <button onClick={reiniciar} style={{background:"none",border:"none",color:C.muted,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>Cambiar</button>
       </div>
-      <div style={{background:"#F5ECF5",borderRadius:10,padding:"10px 12px",margin:"10px 0",fontSize:14}}>💬 Llámala por su nombre: <b>{socia.primer_nombre}</b>{socia.color_favorito?<> · le encanta el <b>{socia.color_favorito.toLowerCase()}</b></>:null}</div>
+      {!socia.manual&&<div style={{background:"#F5ECF5",borderRadius:10,padding:"10px 12px",margin:"10px 0",fontSize:14}}>💬 Llámala por su nombre: <b>{socia.primer_nombre}</b>{socia.color_favorito?<> · le encanta el <b>{socia.color_favorito.toLowerCase()}</b></>:null}</div>}
+      {socia.manual&&<div style={{height:8}}/>}
       {socia.cumple_hoy&&<div style={{background:"#FDF5E0",color:C.gold,borderRadius:10,padding:"10px 12px",marginBottom:8,fontWeight:800}}>🎂 ¡Hoy es su cumpleaños! Salúdala.</div>}
       {!socia.cumple_hoy&&socia.cumple_este_mes&&<div style={{background:"#FDF5E0",color:C.gold,borderRadius:10,padding:"10px 12px",marginBottom:8,fontWeight:700}}>🎂 Está de cumpleaños este mes</div>}
       <div style={{fontSize:15,fontWeight:800,color:C.green,marginBottom:socia.regalo==="disponible"?10:0}}>{socia.bienvenida_disponible?"✓ 20% de bienvenida (una sola vez)":"✓ 5% de descuento de socia"}</div>
@@ -2601,11 +2626,16 @@ function ClubCaja({tienda,club,setClub}){
         <button onClick={()=>setClub({decidido:true,socia:null})} style={{...sBtn(C.dark,true),fontSize:15}}>No quiere unirse · seguir sin Club</button>
       </div>}
       {esSocia===true&&!clave&&<div style={{marginTop:14}}>
-        <div style={{fontSize:13,color:C.muted,marginBottom:8}}>Primera vez en este teléfono: ingresa la clave del Club (te la da la dueña). Se guarda aquí.</div>
-        <div style={{display:"flex",gap:8}}>
-          <input type="password" style={sInput} placeholder="Clave del Club" value={claveIn} onChange={e=>setClaveIn(e.target.value)}/>
-          <button onClick={guardarClave} style={{...sBtn(C.purple),padding:"12px 16px"}}>{cargando?"…":"OK"}</button>
+        <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:6}}>Nombre de la socia</div>
+        <input style={{...sInput,marginBottom:10}} placeholder="Ej: María González" value={nomS} onChange={e=>setNomS(e.target.value)}/>
+        <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:6}}>N° de socia (si lo sabe)</div>
+        <input style={{...sInput,marginBottom:12}} inputMode="numeric" placeholder="Opcional" value={numS} onChange={e=>setNumS(e.target.value)}/>
+        <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>¿Es su primera compra como socia?</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+          <button onClick={()=>setPrimera(true)} style={{...sBtn(primera===true?C.purple:C.white),color:primera===true?C.white:C.text,border:`2px solid ${primera===true?C.purple:C.border}`,fontSize:14}}>Sí · 20%</button>
+          <button onClick={()=>setPrimera(false)} style={{...sBtn(primera===false?C.purple:C.white),color:primera===false?C.white:C.text,border:`2px solid ${primera===false?C.purple:C.border}`,fontSize:14}}>No · 5%</button>
         </div>
+        <button onClick={confirmarSimple} disabled={!nomS.trim()||primera===null} style={{...sBtn(C.purple,true),fontSize:15,opacity:(!nomS.trim()||primera===null)?0.5:1}}>Listo · aplicar descuento</button>
       </div>}
       {esSocia===true&&clave&&<div style={{marginTop:14}}>
         <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>Número de socia o RUT</div>
@@ -2640,7 +2670,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
   const oferta=producto?buscarOferta(ofertas,categoria,producto,colorBase):null;
   const conOferta=!!(socia&&oferta);   // precio especial de socia; además se aplica su 5% (o 20% de bienvenida)
   const descSocia=compra?(compra.descuento||0):(socia?(socia.bienvenida_disponible?20:5):0);
-  const esOutletV=categoria==="Outlet";
+  const esOutletV=categoria==="Outlet"||!!SIN_DESCUENTO[producto];
   const descuento=esOutletV?0:descSocia;   // el outlet no tiene descuento de socia
   const precioBase=conOferta?oferta.precio:(precio?Number(precio):0);
   const precioFinal=precioBase?Math.round(precioBase*(100-descuento)/100):0;
@@ -2648,16 +2678,16 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
   const [version,setVersion]=useState(null);   // null = sin elegir · "" = normal · "unica"
   const todosProds=categoria?(categoria==="Joyería"?JOYERIA_ITEMS:(ROPA_ITEMS[categoria]||[])):[];
   const canSave=club.decidido&&producto&&foto&&(precio||conOferta)&&pago&&(!codigo||embCodigo)&&precioBase>=1000;   // venta mínima $1.000 (evita escribir 10 en vez de 10.000)
-  const guardar=async()=>{
+  const guardar=async(otro=false)=>{
     setErrorGuardar("");
     // El descuento del Club se registra una sola vez por compra (y nunca por una prenda outlet)
-    if(socia&&!esOutletV&&!(compra&&compra.clubRegistrado)){
+    if(socia&&!socia.manual&&!esOutletV&&!(compra&&compra.clubRegistrado)){
       setGuardando(true);
       const r=await clubRpc("club_compra",{p_clave:clubClave.get(),p_numero:socia.numero,p_bienvenida:descuento===20,p_tienda:clubTienda(tienda)});
       setGuardando(false);
       if(!r.ok){ setErrorGuardar(r.error||"No se pudo registrar el descuento del Club."); return; }
     }
-    onSave({hora:new Date(),vendedora:seller,tienda,categoria,producto,version:"",colorBase:"",estampado:"-",colorAcento:"-",foto,precio:precioFinal,precioLista:precio?Number(precio):null,descuentoClub:conOferta?`oferta+${descuento}%`:descuento,pago,numeroSocia:socia?socia.numero:null,nombreSocia:socia?socia.nombre:null,codigoEmbajadora:embCodigo?embCodigo.codigo.toUpperCase():null,_socia:socia,_descuentoPct:descSocia,_clubRegistrado:!!(socia&&(!esOutletV||(compra&&compra.clubRegistrado)))});
+    onSave({hora:new Date(),vendedora:seller,tienda,categoria,producto,version:"",colorBase:"",estampado:"-",colorAcento:"-",foto,precio:precioFinal,precioLista:precio?Number(precio):null,descuentoClub:conOferta?`oferta+${descuento}%`:descuento,pago,numeroSocia:socia?socia.numero:null,nombreSocia:socia?socia.nombre:null,codigoEmbajadora:embCodigo?embCodigo.codigo.toUpperCase():null,_socia:socia,_descuentoPct:descSocia,_clubRegistrado:!!(socia&&(!esOutletV||(compra&&compra.clubRegistrado))),_otro:otro===true});
   };
   return(
     <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}>
@@ -2666,6 +2696,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
         {compra?<div style={sCard({border:`2px solid ${C.green}`,padding:14})}>
           <div style={{fontSize:12,color:C.muted,fontWeight:700}}>MISMA COMPRA · TICKET {compra.ticket}</div>
           <div style={{fontSize:15,fontWeight:800,marginTop:4}}>Artículo {compra.items.length+1}{socia?` · ${socia.nombre} · ${descuento}% de socia`:" · sin Club"}</div>
+          <div style={{fontSize:13,color:C.muted,marginTop:4}}>Ya van {compra.items.length} {compra.items.length===1?"artículo":"artículos"}: {compra.items.map(x=>x.producto).join(", ")} · {fmt(compra.items.reduce((a,x)=>a+(x.precio||0),0))}</div>
         </div>:<ClubCaja tienda={tienda} club={club} setClub={setClub}/>}
         {club.decidido&&<div style={sCard()}>
           <div style={{fontSize:16,fontWeight:800,marginBottom:12}}>Categoría</div>
@@ -2678,7 +2709,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
         {producto&&<div style={sCard()}>
           <div style={{fontSize:16,fontWeight:800,marginBottom:4}}>Foto del artículo <span style={{color:C.red}}>*</span></div>
           <div style={{fontSize:13,color:C.muted,marginBottom:14}}>{esJoy?"Foto clara de la joyería vendida.":"Foto del estampado del artículo."}</div>
-          <FotoInput label="Foto" value={foto} onChange={setFoto} required/>
+          <FotoInput label="Foto" value={foto} onChange={setFoto} required galeria/>
         </div>}
         {oferta&&club.decidido&&!socia&&!compra&&<div style={sCard({background:"#FFF6E5",border:`2px solid ${C.gold}`})}>
           <div style={{fontSize:15,fontWeight:800,color:C.gold,marginBottom:6}}>⭐ Oferta exclusiva para socias</div>
@@ -2695,7 +2726,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
             <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>{descuento?"Precio normal (de la etiqueta)":"Precio"}{categoria==="Outlet"?" · outlet $10.000":""}</div>
             <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:18,fontWeight:700,color:C.muted}}>$</span><input type="number" style={sInput} placeholder="0" value={precio} onChange={e=>setPrecio(e.target.value)}/></div>
             {precio&&!conOferta&&Number(precio)<1000&&<div style={{marginTop:8,background:"#FDECEA",color:C.red,borderRadius:10,padding:"10px 12px",fontSize:14,fontWeight:700}}>⚠️ El precio mínimo es $1.000. ¿Quisiste escribir {fmt(Number(precio)*1000)}? Escribe el precio completo, sin puntos.</div>}
-            {esOutletV&&socia&&<div style={{marginTop:8,fontSize:13,color:C.muted}}>🏷️ Outlet: sin descuento de socia (ni 5% ni bienvenida).</div>}
+            {esOutletV&&socia&&<div style={{marginTop:8,fontSize:13,color:C.muted}}>🏷️ {categoria==="Outlet"?"Outlet":producto}: sin descuento de socia (ni 5% ni bienvenida).</div>}
             {descuento>0&&precio&&<div style={{marginTop:10,background:"#E8F5EE",borderRadius:10,padding:"10px 14px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <div style={{fontSize:13,color:C.green,fontWeight:700}}>Club {descuento}% {descuento===20?"(bienvenida)":""}<br/><span style={{fontWeight:400}}>Descuento: {fmt(Number(precio)-precioFinal)}</span></div>
               <div style={{textAlign:"right"}}><div style={{fontSize:11,color:C.muted,textTransform:"uppercase",fontWeight:700}}>A cobrar</div><div style={{fontSize:22,fontWeight:900,color:C.green}}>{fmt(precioFinal)}</div></div>
@@ -2711,7 +2742,8 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
           {codigo&&<div style={{fontSize:13,marginTop:6,fontWeight:700,color:embCodigo?C.green:C.red}}>{embCodigo?`✓ Código de ${embCodigo.nombre}`:"Ese código no existe. Revísalo o déjalo vacío."}</div>}
         </div>}
         {errorGuardar&&<div style={{background:"#FDECEA",color:C.red,borderRadius:12,padding:"12px 14px",fontSize:14,marginBottom:12}}>{errorGuardar}</div>}
-        {canSave&&<button disabled={guardando} onClick={guardar} style={{...sBtn(C.green,true),padding:"18px",fontSize:17,borderRadius:16,opacity:guardando?0.6:1}}>{guardando?"Guardando…":`✓ Guardar venta${descuento||conOferta?` · cobrar ${fmt(precioFinal)}`:""}`}</button>}
+        {canSave&&<button disabled={guardando} onClick={()=>guardar(true)} style={{...sBtn(C.white,true),color:C.orange,border:`2px solid ${C.orange}`,padding:"14px",fontSize:16,borderRadius:16,marginBottom:10,opacity:guardando?0.6:1}}>＋ Agregar otro artículo a esta venta</button>}
+        {canSave&&<button disabled={guardando} onClick={()=>guardar(false)} style={{...sBtn(C.green,true),padding:"18px",fontSize:17,borderRadius:16,opacity:guardando?0.6:1}}>{guardando?"Guardando…":`✓ ${compra?"Guardar y terminar":"Guardar venta"}${descuento||conOferta?` · cobrar ${fmt(precioFinal)}`:""}`}</button>}
       </div>
     </div>
   );
@@ -3065,8 +3097,18 @@ function HindicaAppInterna(){
   })();
 
   const momentoSeguro=mode!=="vendedora"||["shift","cerrado"].includes(screen);
+  // Cambio de día: si la app quedó abierta desde ayer, el turno de ayer se cierra en el teléfono y se empieza uno nuevo (las ventas ya guardadas no se tocan)
+  const [avisoDia]=useState(()=>{ try{ const v=sessionStorage.getItem("hindica_aviso_dia"); sessionStorage.removeItem("hindica_aviso_dia"); return !!v; }catch(e){ return false; } });
+  useEffect(()=>{
+    if(mode!=="vendedora"||!shiftStart||!momentoSeguro)return;
+    const revisarDia=()=>{ const d=new Date(shiftStart); if(isNaN(d))return; if(d.toLocaleDateString("en-CA",{timeZone:"America/Santiago"})!==hoyISO()){ turnoGuardado.borrar(); try{ sessionStorage.setItem("hindica_aviso_dia","1"); }catch(e){} window.location.reload(); } };
+    revisarDia(); const t=setInterval(revisarDia,60*1000);
+    const vis=()=>{ if(document.visibilityState==="visible")revisarDia(); };
+    document.addEventListener("visibilitychange",vis);
+    return ()=>{ clearInterval(t); document.removeEventListener("visibilitychange",vis); };
+  },[mode,shiftStart,momentoSeguro]);
   useEffect(()=>{ if(nuevaVersion&&momentoSeguro){ const t=setTimeout(()=>window.location.reload(),1500); return ()=>clearTimeout(t); } },[nuevaVersion,momentoSeguro]);
-  const W=c=><div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh"}}>{nuevaVersion&&<div onClick={()=>window.location.reload()} style={{background:"#2E7D4F",color:"#fff",padding:"10px 16px",fontSize:13,fontWeight:700,textAlign:"center",cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>🔄 Hay una versión nueva de la app · toca para actualizar</div>}{c}</div>;
+  const W=c=><div style={{maxWidth:430,margin:"0 auto",minHeight:"100vh"}}>{nuevaVersion&&<div onClick={()=>window.location.reload()} style={{background:"#2E7D4F",color:"#fff",padding:"10px 16px",fontSize:13,fontWeight:700,textAlign:"center",cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>🔄 Hay una versión nueva de la app · toca para actualizar</div>}{avisoDia&&screen==="login"&&<div style={{background:"#FFF6E0",color:"#8A5A12",padding:"10px 16px",fontSize:13,fontWeight:700,textAlign:"center",fontFamily:"system-ui,-apple-system,sans-serif"}}>🌅 Es un día nuevo: el turno de ayer se cerró en este teléfono. Empieza el turno de hoy.</div>}{c}</div>;
 
   if(acceso==="revisando")return W(<div style={{minHeight:"100vh",background:C.dark}}/>);
   if(acceso==="pedir")return W(<Puerta onEntrar={v=>{recordarCodigo(v);setAcceso("ok");}}/>);
@@ -3100,14 +3142,14 @@ function HindicaAppInterna(){
   if(screen==="quiz")return W(<QuizDiario seller={seller} historial={quizStats.filter(s=>s.vendedora===seller)} onComplete={resultados=>{setQuizStats(p=>[...p,...resultados.map(r=>({...r,vendedora:seller,fecha:new Date()}))]);setScreen("opening");}}/>);
   if(screen==="opening")return W(<Apertura tienda={tienda} seller={seller} onComplete={async data=>{setOpening(data);setScreen("shift");cargarVentasTurno(seller,tienda,new Date(),null);if(data.insumos)addFlag({titulo:"Insumos faltantes en apertura",detalle:data.insumos,tienda,nivel:"amarillo"});try{const r=await db.insert("turnos",{vendedora:seller,tienda,fondo_caja:data.fondo,foto_apertura:data.fotoTienda,foto_tablero_apertura:data.fotoTablero,insumos_faltantes:data.insumos,notas_apertura:data.notas,hora_apertura:data.hora});if(r&&r[0])setTurnoId(r[0].id);}catch(e){}}}/>);
   if(screen==="shift")return W(<>{avisoPendiente&&<div onClick={async()=>{await ventasApi.reintentar();if(!ventasApi.pendientes().length)setAvisoPendiente(false);}} style={{background:"#FFF1DC",color:"#8A5A12",padding:"10px 16px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>⚠️ Una venta está guardada en este teléfono y se subirá cuando haya señal. No la registres de nuevo. (Toca para reintentar)</div>}<TurnoActivo tienda={tienda} seller={seller} sales={sales} ventasPrevias={ventasPrevias} cashMovements={cashMovements} fondo={opening?.fondo} checksDue={checksDue} params={params} onEmbajadoras={()=>{setTicketEmb("");setScreen("embajadoras");}} onCambios={()=>setScreen("cambios")} onNewSale={()=>{setCompra(null);setScreen("newSale");}} onChequeo={()=>setScreen("chequeo")} onSalidaCaja={()=>setScreen("salidaCaja")} onInsumos={()=>setScreen("insumos")} onVerStock={()=>setScreen("verStock")} onCierre={()=>setScreen("cierre")}/></>);
-  if(screen==="newSale")return W(<NuevaVenta ofertas={ofertas} embajadoras={embajadoras} compra={compra} seller={seller} tienda={tienda} onSave={async s=>{
+  if(screen==="newSale")return W(<NuevaVenta key={compra?`${compra.ticket}-${compra.items.length}`:"nueva"} ofertas={ofertas} embajadoras={embajadoras} compra={compra} seller={seller} tienda={tienda} onSave={async s=>{
     const ticket=compra?compra.ticket:nuevoTicket(tienda);
-    const {_socia,_descuentoPct,_clubRegistrado,...venta}=s; const v={...venta,ticket};
+    const {_socia,_descuentoPct,_clubRegistrado,_otro,...venta}=s; const v={...venta,ticket};
     setSales(p=>[...p,v]);setAllSales(p=>[...p,v]);
     setAllStock(prev=>{const u=[...prev];const mv=i=>(i.version||"")===(v.version||"");let idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&mv(i)&&i.colorBase===v.colorBase&&i.cantidad>0);if(idx<0)idx=u.findIndex(i=>i.ubicacion===tienda&&i.producto===v.producto&&mv(i)&&i.colorBase===SURTIDO&&i.cantidad>0);if(idx<0||!v.version){ let best=-1; u.forEach((i,k)=>{ if(i.ubicacion===tienda&&i.producto===v.producto&&i.cantidad>0&&(best<0||i.cantidad>u[best].cantidad))best=k; }); if(best>=0)idx=best; }if(idx>=0)u[idx]={...u[idx],cantidad:u[idx].cantidad-1};return u;});
     setCompra({ticket,socia:_socia||null,descuento:_descuentoPct||0,clubRegistrado:!!(_clubRegistrado||(compra&&compra.clubRegistrado)),pago:v.pago,codigo:v.codigoEmbajadora||"",items:[...(compra?compra.items:[]),v]});
-    setScreen("compraLista");
-    const ok=await ventasApi.guardar({cliente_id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,turno_id:turnoId,vendedora:v.vendedora,tienda:v.tienda,categoria:v.categoria,producto:v.producto,color_base:v.colorBase,estampado:v.estampado,color_acento:v.colorAcento,foto:v.foto,precio:v.precio,medio_pago:v.pago,hora:v.hora,ticket,codigo_embajadora:v.codigoEmbajadora||null,descuento:v.descuentoClub?String(v.descuentoClub):null,numero_socia:v.numeroSocia||null,version:v.version||null});
+    setScreen(_otro?"newSale":"compraLista"); if(_otro)window.scrollTo(0,0);
+    const ok=await ventasApi.guardar({cliente_id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,turno_id:turnoId,vendedora:v.vendedora,tienda:v.tienda,categoria:v.categoria,producto:v.producto,color_base:v.colorBase,estampado:v.estampado,color_acento:v.colorAcento,foto:v.foto,precio:v.precio,medio_pago:v.pago,hora:v.hora,ticket,codigo_embajadora:v.codigoEmbajadora||null,descuento:v.descuentoClub?String(v.descuentoClub):null,numero_socia:v.numeroSocia||null,nombre_socia:v.nombreSocia||null,version:v.version||null});
     if(!ok)setAvisoPendiente(true);}} onBack={()=>setScreen(compra?"compraLista":"shift")}/>);
   if(screen==="compraLista"&&compra)return W(<CompraLista compra={compra} onOtro={()=>setScreen("newSale")} onEmbajadora={()=>{setTicketEmb(compra.ticket);setCompra(null);setScreen("embajadoras");}} onListo={()=>{setCompra(null);setScreen("shift");}}/>);
   if(screen==="compraLista"){ setTimeout(()=>setScreen("shift"),0); return W(<div style={{minHeight:"100vh",background:C.bg}}/>); }
