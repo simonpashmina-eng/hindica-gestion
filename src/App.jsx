@@ -1561,7 +1561,7 @@ function Aperturas({tiendas}){
   </>);
 }
 
-function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,params=PARAMS_DEFAULT,guardarParams,allSales,allFlags,allStock,setAllStock,vendedoras,setVendedoras,duenaPin,setDuenaPin,tiendas,setTiendas,ferias,setFerias,quizStats,onBack}){
+function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,params=PARAMS_DEFAULT,guardarParams,allSales,setAllSales,allFlags,allStock,setAllStock,vendedoras,setVendedoras,duenaPin,setDuenaPin,tiendas,setTiendas,ferias,setFerias,quizStats,onBack}){
   const [tab,setTab]=useState("hoy");
   const [subScreen,setSubScreen]=useState("");
   const [newNombre,setNewNombre]=useState("");
@@ -1578,6 +1578,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
 
   const [periodo,setPeriodo]=useState("hoy");
   const [tiendaF,setTiendaF]=useState("");
+  const [verDia,setVerDia]=useState(null);   // {k:"2026-12-23", c:"Papudo"|null}: lista de ventas de ese día
   const [diasVer,setDiasVer]=useState(14);   // ventas por día: cuántos días hacia atrás   // filtro de tienda del panel (vacío = todas)
   const [actualizando,setActualizando]=useState(false);
   const inicioPeriodo=(()=>{const d=new Date();d.setHours(0,0,0,0);if(periodo==="semana")d.setDate(d.getDate()-((d.getDay()+6)%7));if(periodo==="mes")d.setDate(1);return d;})();
@@ -1681,13 +1682,15 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
                 <thead><tr><th style={{...th,textAlign:"left"}}>Día</th>{cols.map(c=><th key={c} style={th}>{corto(c)}</th>)}{cols.length>1&&<th style={{...th,color:C.text}}>Total</th>}</tr></thead>
                 <tbody>
                   {dias.map(([k,o])=>{ const d=new Date(k+"T12:00:00"); const hoy=k===new Date().toLocaleDateString("en-CA"); return(<tr key={k} style={{background:hoy?"#FFF6E5":"transparent"}}>
-                    <td style={{...td,textAlign:"left",fontWeight:hoy?800:600}}>{d.toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"})}</td>
-                    {cols.map(c=><td key={c} style={{...td,color:o[c]?C.text:C.muted}}>{o[c]?fmt(o[c]):"–"}</td>)}
-                    {cols.length>1&&<td style={{...td,fontWeight:800}}>{fmt(totDia(o))}</td>}
+                    <td onClick={()=>setVerDia({k,c:tiendaF||null})} style={{...td,textAlign:"left",fontWeight:hoy?800:600,cursor:"pointer",color:C.purple}}>{d.toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"})}</td>
+                    {cols.map(c=><td key={c} onClick={()=>o[c]&&setVerDia({k,c})} style={{...td,color:o[c]?C.purple:C.muted,cursor:o[c]?"pointer":"default",textDecoration:o[c]?"underline":"none",background:verDia&&verDia.k===k&&verDia.c===c?"#EEE8F3":"transparent"}}>{o[c]?fmt(o[c]):"–"}</td>)}
+                    {cols.length>1&&<td onClick={()=>setVerDia({k,c:null})} style={{...td,fontWeight:800,cursor:"pointer"}}>{fmt(totDia(o))}</td>}
                   </tr>);})}
                   <tr><td style={{...td,textAlign:"left",fontWeight:800,borderTop:`2px solid ${C.text}`}}>Total</td>{cols.map(c=><td key={c} style={{...td,fontWeight:800,borderTop:`2px solid ${C.text}`}}>{fmt(totCol(c))}</td>)}{cols.length>1&&<td style={{...td,fontWeight:900,color:C.green,borderTop:`2px solid ${C.text}`}}>{fmt(dias.reduce((a,[,o])=>a+totDia(o),0))}</td>}</tr>
                 </tbody>
               </table></div>}
+              {dias.length>0&&!verDia&&<div style={{fontSize:12,color:C.muted,marginTop:8}}>Toca un monto para ver cada venta (y eliminar una si quedó repetida).</div>}
+              {verDia&&<VentasDelDia k={verDia.k} tienda={verDia.c} allSales={allSales} setAllSales={setAllSales} setAllStock={setAllStock} onClose={()=>setVerDia(null)}/>}
             </div>); })()}
           <div style={sCard()}>
             <div style={{display:"flex",gap:10}}>
@@ -1923,6 +1926,60 @@ function ListaPrecios({onCambio}){
       </>}
     </div>
   );
+}
+
+// Lista de ventas de un día (y tienda) en el panel de la dueña, con opción de eliminar una venta
+function VentasDelDia({k,tienda,allSales,setAllSales,setAllStock,onClose}){
+  const [confirmar,setConfirmar]=useState(null);
+  const [borrando,setBorrando]=useState(false);
+  const [msg,setMsg]=useState("");
+  const lista=allSales.filter(s=>{ const f=fechaVenta(s); return f&&f.toLocaleDateString("en-CA")===k&&(!tienda||s.tienda===tienda); }).sort((a,b)=>(fechaVenta(a)||0)-(fechaVenta(b)||0));
+  const total=lista.reduce((a,s)=>a+(s.precio||0),0);
+  const hora=s=>{ const f=fechaVenta(s); return f?f.toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit"}):""; };
+  const pagoTxt=s=>{ const m=MEDIOS_PAGO.find(p=>p.id===(s.pago||s.medio_pago)); return m?`${m.icon} ${m.label}`:(s.pago||""); };
+  const d=new Date(k+"T12:00:00");
+  const eliminar=async s=>{
+    setBorrando(true); setMsg("");
+    try{
+      if(s.id===undefined||s.id===null)throw new Error("sin id");
+      const r=await fetch(`${SUPABASE_URL}/rest/v1/ventas?id=eq.${s.id}`,{method:"DELETE",headers:{...stockHeaders,Prefer:"return=representation"}});
+      const borradas=r.ok?await r.json().catch(()=>[]):null;
+      if(!r.ok||!Array.isArray(borradas)||borradas.length===0){ setBorrando(false); setConfirmar(null); return setMsg("⚠️ La base no dejó eliminar la venta. Avísale a Claude para activar el permiso de borrar en Supabase."); }
+      setAllSales(p=>p.filter(x=>x.id!==s.id));
+      // devolver la prenda al stock de esa tienda
+      if(s.tienda&&s.producto) setAllStock(prev=>{ const tot=prev.filter(x=>x.ubicacion===s.tienda&&x.producto===s.producto&&x.cantidad>0).reduce((a,x)=>a+x.cantidad,0); const joy=s.categoria==="Joyería"; return ajustarTotal(prev,s.tienda,s.producto,tot+1,{tipo:joy?"joyeria":"ropa",categoria:joy?"":s.categoria}); });
+      setMsg(`✓ Venta eliminada: ${s.producto} ${fmt(s.precio)}. Se devolvió 1 al stock de ${s.tienda}.`);
+    }catch(e){ setMsg("⚠️ No se pudo eliminar. Revisa la conexión e intenta de nuevo."); }
+    setBorrando(false); setConfirmar(null);
+  };
+  return(<div style={{marginTop:14,borderTop:`2px solid ${C.purple}`,paddingTop:12}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,gap:8}}>
+      <div><div style={{fontSize:15,fontWeight:800}}>{d.toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"long"})}{tienda?` · ${tienda}`:" · todas las tiendas"}</div>
+        <div style={{fontSize:12,color:C.muted}}>{lista.length} {lista.length===1?"venta":"ventas"} · {fmt(total)}</div></div>
+      <button onClick={onClose} style={{border:"none",background:"#EEE8F3",color:C.purple,borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Cerrar</button>
+    </div>
+    {msg&&<div style={{fontSize:13,fontWeight:700,color:msg.startsWith("✓")?C.green:C.red,margin:"6px 0 10px"}}>{msg}</div>}
+    {lista.length===0&&<div style={{fontSize:13,color:C.muted}}>No hay ventas.</div>}
+    {lista.map((s,i)=>{ const previa=lista[i-1]; const repetida=previa&&previa.producto===s.producto&&previa.precio===s.precio&&previa.vendedora===s.vendedora&&previa.tienda===s.tienda&&Math.abs((fechaVenta(s)||0)-(fechaVenta(previa)||0))<10*60*1000;
+      return(<div key={s.id??i} style={{padding:"9px 0",borderTop:`1px solid ${C.border}`}}>
+        <div style={{display:"flex",gap:8,alignItems:"flex-start"}}>
+          <div style={{fontSize:12,color:C.muted,width:42,flexShrink:0,paddingTop:2}}>{hora(s)}</div>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:14,fontWeight:700}}>{s.producto}{repetida&&<span style={{fontSize:11,color:C.orange,fontWeight:800}}> · ¿repetida?</span>}</div>
+            <div style={{fontSize:12,color:C.muted}}>{s.vendedora}{!tienda?` · ${s.tienda}`:""} · {pagoTxt(s)}{s.descuento?` · ${s.descuento}% socia`:""}{s.nombre_socia?` (${s.nombre_socia})`:""}{s.ticket?` · ${s.ticket}`:""}</div>
+          </div>
+          <div style={{fontSize:14,fontWeight:800,whiteSpace:"nowrap"}}>{fmt(s.precio)}</div>
+          <button onClick={()=>{setConfirmar(confirmar===s.id?null:s.id);setMsg("");}} aria-label="Eliminar venta" style={{border:"none",background:"transparent",fontSize:16,cursor:"pointer",padding:"0 2px"}}>🗑️</button>
+        </div>
+        {confirmar===s.id&&<div style={{background:"#FDECEC",borderRadius:10,padding:10,marginTop:8}}>
+          <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>¿Eliminar esta venta ({s.producto}, {fmt(s.precio)})? Se devuelve 1 al stock de {s.tienda}. No se puede deshacer.</div>
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>setConfirmar(null)} style={{...sBtn(C.border,true),color:C.text,padding:"10px",fontSize:13}}>No</button>
+            <button disabled={borrando} onClick={()=>eliminar(s)} style={{...sBtn(C.red,true),padding:"10px",fontSize:13,opacity:borrando?0.6:1}}>{borrando?"Eliminando…":"Sí, eliminar"}</button>
+          </div>
+        </div>}
+      </div>);})}
+  </div>);
 }
 
 function ConfigEquipo({cfg,allSales}){
@@ -3115,7 +3172,7 @@ function HindicaAppInterna(){
   if(mode==="selector")return W(<Selector onVendedora={()=>{setMode("vendedora");setScreen("login");}} onDuena={()=>setMode("duena_login")} onEntrenamiento={()=>setMode("entrenamiento")}/>);
   if(mode==="entrenamiento")return W(<ModoEntrenamiento onBack={()=>setMode("selector")}/>);
   if(mode==="duena_login")return W(<LoginDuena duenaPin={duenaPin} onPinGuardado={setDuenaPin} onSuccess={()=>setMode("duena")} onBack={()=>setMode("selector")}/>);
-  if(mode==="duena")return W(<PanelDuena cfg={{...cfg,guardarCodigoAcceso,ofertas,
+  if(mode==="duena")return W(<PanelDuena setAllSales={setAllSales} cfg={{...cfg,guardarCodigoAcceso,ofertas,
       async agregarOferta(o){ try{ const f=await cfgApi.insertar("ofertas_socias",{...o,activa:true}); setOfertas(p=>[...p,f]); return {ok:true,msg:`✓ Oferta creada: ${o.producto} a ${fmt(o.precio)} para socias.`}; }catch(e){ return {ok:false,msg:"No se pudo guardar. ¿Corriste el código de Supabase?"}; } },
       async activarOferta(o,activa){ try{ await cfgApi.actualizar("ofertas_socias",`id=eq.${o.id}`,{activa}); setOfertas(p=>p.map(x=>x.id===o.id?{...x,activa}:x)); return {ok:true,msg:activa?"✓ Oferta activada.":"Oferta desactivada."}; }catch(e){ return {ok:false,msg:"No se pudo guardar."}; } }}} marcarAlertas={marcarAlertas} embajadoras={embajadoras} setEmbajadoras={setEmbajadoras} params={params} guardarParams={guardarParams} recargar={async()=>{await recargarVentas();await recargarStock();await cargarEmbajadoras();}} allSales={allSales} allFlags={allFlags} allStock={allStock} setAllStock={setAllStock} vendedoras={vendedoras} setVendedoras={setVendedoras} duenaPin={duenaPin} setDuenaPin={setDuenaPin} tiendas={tiendas} setTiendas={setTiendas} ferias={ferias} setFerias={setFerias} quizStats={quizStats} onBack={()=>setMode("selector")}/>);
 
