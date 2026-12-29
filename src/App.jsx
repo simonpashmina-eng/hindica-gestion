@@ -1639,7 +1639,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
   if(subScreen==="planilla")return<PlanillaStock ubicaciones={[...BODEGAS,...tiendas]} inicial={BODEGAS[0]} quien="La dueña" allStock={allStock} setAllStock={setAllStock} onBack={()=>setSubScreen("")}/>;
   if(subScreen==="addStock")return<AgregarStock onSave={handleAddStock} onBack={()=>setSubScreen("")} tiendas={tiendas}/>;
   if(subScreen==="enviar")return<EnviarATienda allStock={allStock} tiendas={tiendas} onSend={handleEnviar} onBack={()=>setSubScreen("")}/>;
-  if(pantallaFin==="finanzas")return <Finanzas tiendas={tiendas} onBack={()=>setPantallaFin(null)} irPedidos={()=>setPantallaFin("pedidos")}/>;
+  if(pantallaFin==="finanzas"||pantallaFin==="sueldos")return <Finanzas key={pantallaFin} tabInicial={pantallaFin==="sueldos"?"sueldos":"resumen"} equipo={cfg.equipo||[]} comisionPct={params.comision_pct} tiendas={tiendas} onBack={()=>setPantallaFin(null)} irPedidos={()=>setPantallaFin("pedidos")}/>;
   if(pantallaFin==="pedidos")return <Pedidos setAllStock={setAllStock} onBack={()=>setPantallaFin(null)} irFinanzas={()=>setPantallaFin("finanzas")}/>;
   if(subScreen==="transferir")return<TransferirBodega allStock={allStock} onTransfer={handleTransferir} onBack={()=>setSubScreen("")}/>;
 
@@ -1795,6 +1795,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
 
         {tab==="embajadoras"&&<PanelEmbajadoras embajadoras={embajadoras} setEmbajadoras={setEmbajadoras} allSales={allSales} params={params}/>}
 
+        {tab==="sueldos"&&<button onClick={()=>setPantallaFin("sueldos")} style={{...sBtn(C.green,true),marginBottom:14,fontSize:15}}>💵 Pagar sueldos (días + comisión) →</button>}
         {tab==="sueldos"&&<PanelSueldos allSales={allSales} embajadoras={embajadoras} params={params} guardarParams={guardarParams} equipo={cfg.equipo||[]}/>}
 
         {tab==="reposicion"&&<Reposicion tiendas={tiendas} allStock={allStock}/>}
@@ -2110,9 +2111,9 @@ async function finVentasMes(desde,hasta){
     return {total:tot,n}; }catch(e){ return null; }
 }
 
-function Finanzas({tiendas=[],onBack,irPedidos}){
+function Finanzas({tiendas=[],onBack,irPedidos,equipo=[],comisionPct=3,tabInicial="resumen"}){
   const [clave,setClave]=useState(finClave.get());
-  const [tab,setTab]=useState("resumen");
+  const [tab,setTab]=useState(tabInicial);
   const hoy=new Date(); const [mes,setMes]=useState({y:hoy.getFullYear(),m:hoy.getMonth()});
   const [datos,setDatos]=useState(null); const [ventas,setVentas]=useState(undefined);
   const [cargando,setCargando]=useState(false); const [msg,setMsg]=useState(""); const [error,setError]=useState("");
@@ -2125,7 +2126,7 @@ function Finanzas({tiendas=[],onBack,irPedidos}){
     if(r.error){ setError(r.error); setCargando(false); return; }
     setDatos(r.data); setCargando(false);
     setVentas(undefined); const ini=new Date(mes.y,mes.m,1), fin=new Date(sig.y,sig.m,1); finVentasMes(ini.toISOString(),fin.toISOString()).then(setVentas); };
-  useEffect(()=>{ if(clave)cargar(); },[clave,desde]);
+  useEffect(()=>{ if(clave&&tab!=="sueldos")cargar(); },[clave,desde,tab==="sueldos"]);
   if(!clave)return <FinClave onOk={setClave} onBack={onBack}/>;
   const gastos=(datos&&datos.gastos)||[]; const pedidos=(datos&&datos.pedidos)||[];
   const totalG=gastos.reduce((a,g)=>a+(Number(g.monto)||0),0);
@@ -2137,16 +2138,17 @@ function Finanzas({tiendas=[],onBack,irPedidos}){
     <div style={{background:C.dark,padding:"20px 20px 14px"}}>
       <button onClick={onBack} style={{background:"rgba(255,255,255,0.15)",border:"none",color:C.white,borderRadius:8,padding:"6px 14px",fontSize:13,cursor:"pointer",marginBottom:12,fontFamily:"inherit"}}>← Panel</button>
       <div style={{fontSize:22,fontWeight:800,color:C.white,marginBottom:12}}>💰 Finanzas</div>
-      <div style={{display:"flex",gap:6}}>{tabBtn("resumen","Resumen")}{tabBtn("gastos","Gastos")}</div>
+      <div style={{display:"flex",gap:6}}>{tabBtn("resumen","Resumen")}{tabBtn("gastos","Gastos")}{tabBtn("sueldos","Sueldos")}</div>
     </div>
     <div style={{padding:"16px 20px 0"}}>
-      {<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
+      {tab==="sueldos"&&<FinSueldos clave={clave} equipo={equipo} comisionPct={comisionPct}/>}
+      {tab!=="sueldos"&&<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
         <button onClick={()=>setMes(mes.m===0?{y:mes.y-1,m:11}:{y:mes.y,m:mes.m-1})} style={{...sBtn(C.white),color:C.dark,border:`1px solid ${C.border}`,padding:"8px 14px"}} aria-label="Mes anterior">‹</button>
         <div style={{fontSize:17,fontWeight:800,textTransform:"capitalize"}}>{nombreMes}</div>
         <button onClick={()=>setMes(sig)} style={{...sBtn(C.white),color:C.dark,border:`1px solid ${C.border}`,padding:"8px 14px"}} aria-label="Mes siguiente">›</button>
       </div>}
-      {msg&&<div style={{background:"#E8F4EC",color:C.green,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px",marginBottom:12}}>{msg}</div>}
-      {error&&<div style={{background:"#FDECEC",color:C.red,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px",marginBottom:12}}>{error}</div>}
+      {msg&&tab!=="sueldos"&&<div style={{background:"#E8F4EC",color:C.green,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px",marginBottom:12}}>{msg}</div>}
+      {error&&tab!=="sueldos"&&<div style={{background:"#FDECEC",color:C.red,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px",marginBottom:12}}>{error}</div>}
       {cargando&&!datos&&<div style={{color:C.muted}}>Cargando…</div>}
 
       {form&&form.tipo==="gasto"&&<FinGastoForm key={form.k} inicial={form.inicial} clave={clave} pedidos={pedidos} tiendas={tiendas} onDone={terminado} onCancel={()=>setForm(null)}/>}
@@ -2369,6 +2371,104 @@ function Pedidos({onBack,setAllStock,irFinanzas}){
       </>}
     </div>
   </div>);
+}
+
+// ════════════ SUELDOS (dentro de Finanzas, con la misma clave) ════════════
+const sumarDias=(iso,n)=>{ const d=new Date(iso+"T12:00:00"); d.setDate(d.getDate()+n); return d.toLocaleDateString("en-CA"); };
+async function finTraerTodo(url){ let out=[]; for(let off=0;off<50000;off+=1000){ const r=await fetch(`${url}&order=id&limit=1000&offset=${off}`,{headers:stockHeaders}); if(!r.ok)return null; const d=await r.json(); if(!Array.isArray(d))return null; out=out.concat(d); if(d.length<1000)break; } return out; }
+async function calcularPeriodo(nombre,desde,hasta){
+  const ini=new Date(desde+"T00:00:00").toISOString(), fin=new Date(sumarDias(hasta,1)+"T00:00:00").toISOString();
+  const q=`vendedora=eq.${encodeURIComponent(nombre)}`;
+  const [turnos,ventas]=await Promise.all([
+    finTraerTodo(`${SUPABASE_URL}/rest/v1/turnos?select=hora_apertura,tienda&${q}&hora_apertura=gte.${encodeURIComponent(ini)}&hora_apertura=lt.${encodeURIComponent(fin)}`),
+    finTraerTodo(`${SUPABASE_URL}/rest/v1/ventas?select=precio,hora,created_at&${q}&created_at=gte.${encodeURIComponent(sumarDias(desde,-1)+"T00:00:00")}&created_at=lt.${encodeURIComponent(sumarDias(hasta,2)+"T00:00:00")}`)]);
+  if(turnos===null||ventas===null)return null;
+  const diaCL=d=>new Date(d).toLocaleDateString("en-CA",{timeZone:"America/Santiago"});
+  const horaCL=d=>Number(new Date(d).toLocaleTimeString("en-GB",{timeZone:"America/Santiago",hour:"2-digit",hour12:false}).slice(0,2));
+  // ventas por día según la hora real de la venta
+  const vs=ventas.map(v=>({precio:v.precio||0,dia:diaCL(fechaVenta(v)||v.created_at)})).filter(v=>v.dia>=desde&&v.dia<=hasta);
+  const porDia={}; turnos.forEach(t=>{ const k=diaCL(t.hora_apertura); const h=horaCL(t.hora_apertura); const x=porDia[k]||(porDia[k]={dia:k,aperturas:[],tiendas:new Set()}); x.aperturas.push(h); if(t.tienda)x.tiendas.add(t.tienda); });
+  const dias=Object.values(porDia).sort((a,b)=>a.dia<b.dia?-1:1).map(x=>{ const vd=vs.filter(v=>v.dia===x.dia); const hNormal=x.aperturas.some(h=>h>=6&&h<22);
+    // Un día cuenta si abrió turno en horario normal (6:00–22:00) o si vendió algo ese día. Un turno abierto de madrugada sin ventas (p. ej. el teléfono se recargó) no cuenta.
+    return {dia:x.dia,hora:Math.min(...x.aperturas),tiendas:[...x.tiendas].join(", "),nVentas:vd.length,monto:vd.reduce((a,v)=>a+v.precio,0),cuenta:hNormal||vd.length>0,raro:!hNormal}; });
+  return {dias,ventas:vs.reduce((a,v)=>a+v.precio,0),nVentas:vs.length};
+}
+
+function FinSueldos({clave,equipo=[],comisionPct=3}){
+  const [datos,setDatos]=useState(null); const [error,setError]=useState(""); const [msg,setMsg]=useState("");
+  const [tarifaEdit,setTarifaEdit]=useState({}); const [calc,setCalc]=useState(null); const [verHist,setVerHist]=useState(null); const [borrar,setBorrar]=useState(null);
+  const cargar=async()=>{ const r=await finRpc("fin_sueldos_leer",{p_clave:clave}); if(r.error)return setError(r.error); setError(""); setDatos(r.data); };
+  useEffect(()=>{ cargar(); },[]);
+  const nombres=[...new Set([...equipo.filter(v=>v.activa!==false).map(v=>v.nombre),...((datos&&datos.pagos)||[]).map(p=>p.vendedora)].filter(Boolean))];
+  const pagosDe=n=>((datos&&datos.pagos)||[]).filter(p=>p.vendedora===n);
+  const tarifaDe=n=>Number((datos&&datos.tarifas&&datos.tarifas[n])||0);
+  const guardarTarifa=async n=>{ const v=Number(String(tarifaEdit[n]||"").replace(/\D/g,"")); const r=await finRpc("fin_tarifa_guardar",{p_clave:clave,p_vendedora:n,p_tarifa:v}); if(r.error)return setMsg("⚠️ "+r.error); setTarifaEdit(t=>{const x={...t};delete x[n];return x;}); setMsg(`✓ Tarifa de ${n}: ${fmt(v)} por día.`); cargar(); };
+  const abrirCalc=async n=>{ const ult=pagosDe(n)[0]; const hoy=finHoy(); const desde=ult?sumarDias(ult.hasta,1):sumarDias(hoy,-13); const hasta=sumarDias(desde,13);
+    setMsg(""); setCalc({n,desde,hasta,cargando:true}); };
+  useEffect(()=>{ if(!calc||!calc.cargando)return; let vivo=true;
+    calcularPeriodo(calc.n,calc.desde,calc.hasta).then(r=>{ if(!vivo)return; if(!r)return setCalc(c=>({...c,cargando:false,error:"No se pudieron leer los turnos y ventas. Revisa la conexión."})); setCalc(c=>({...c,cargando:false,error:"",listaDias:r.dias,dias:String(r.dias.filter(d=>d.cuenta).length),ventas:r.ventas,nVentas:r.nVentas})); });
+    return ()=>{vivo=false;}; },[calc&&calc.cargando,calc&&calc.desde,calc&&calc.hasta]);
+  const pagar=async()=>{ const t=tarifaDe(calc.n); const dias=Number(calc.dias)||0; const comision=Math.round((calc.ventas||0)*comisionPct/100); const total=dias*t+comision;
+    const r=await finRpc("fin_sueldo_pagar",{p_clave:clave,s:{vendedora:calc.n,desde:calc.desde,hasta:calc.hasta,dias,tarifa_dia:t,ventas:calc.ventas||0,comision_pct:comisionPct,comision,total,pagado_el:finHoy()}});
+    if(r.error)return setCalc(c=>({...c,error:r.error})); setMsg(`✓ Pagado a ${calc.n}: ${fmt(total)} (del ${finFecha(calc.desde)} al ${finFecha(calc.hasta)}). También quedó como gasto en Finanzas.`); setCalc(null); cargar(); window.scrollTo(0,0); };
+  const borrarPago=async id=>{ const r=await finRpc("fin_sueldo_borrar",{p_clave:clave,p_id:id}); setBorrar(null); if(r.error)return setMsg("⚠️ "+r.error); setMsg("✓ Pago eliminado (y su gasto)."); cargar(); };
+  if(error)return <div style={{background:"#FDECEC",color:C.red,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px"}}>{/Falta preparar/.test(error)?"Falta preparar Sueldos en Supabase: corre el código de Sueldos en el SQL Editor.":error}</div>;
+  if(!datos)return <div style={{color:C.muted}}>Cargando…</div>;
+  return(<>
+    {msg&&<div style={{background:msg.startsWith("✓")?"#E8F4EC":"#FDECEC",color:msg.startsWith("✓")?C.green:C.red,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px",marginBottom:12}}>{msg}</div>}
+    <div style={{fontSize:13,color:C.muted,marginBottom:12}}>Sueldo = días trabajados × tarifa por día + {comisionPct}% de sus ventas. Los días salen de los turnos abiertos en la app. Se paga cada 2 semanas.</div>
+    {nombres.length===0&&<div style={sCard()}><div style={{color:C.muted}}>No hay vendedoras activas en Configuración.</div></div>}
+    {nombres.map(n=>{ const ps=pagosDe(n); const ult=ps[0]; const t=tarifaDe(n); const enCalc=calc&&calc.n===n;
+      const atrasado=ult&&sumarDias(ult.hasta,14)<finHoy();
+      return(<div key={n} style={sCard({padding:16})}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+          <div><div style={{fontSize:16,fontWeight:800}}>👤 {n}</div>
+            <div style={{fontSize:13,color:ult?(atrasado?C.orange:C.green):C.muted,fontWeight:700,marginTop:2}}>{ult?`Pagado hasta el ${finFecha(ult.hasta)}${atrasado?" · ¡toca pagar!":""}`:"Todavía sin pagos registrados"}</div></div>
+          {ult&&<div style={{textAlign:"right",fontSize:12,color:C.muted}}>último pago<br/><b style={{color:C.text,fontSize:14}}>{fmt(Number(ult.total))}</b></div>}
+        </div>
+        <div style={{display:"flex",gap:8,alignItems:"center",marginTop:10}}>
+          <div style={{fontSize:13,color:C.muted,whiteSpace:"nowrap"}}>Tarifa por día</div>
+          <input inputMode="numeric" style={{...sInput,padding:"8px 10px"}} placeholder={t?fmt(t):"$"} value={tarifaEdit[n]!==undefined?(tarifaEdit[n]?Number(tarifaEdit[n]).toLocaleString("es-CL"):""):(t?t.toLocaleString("es-CL"):"")} onChange={e=>setTarifaEdit(x=>({...x,[n]:e.target.value.replace(/\D/g,"")}))} aria-label={`Tarifa por día de ${n}`}/>
+          {tarifaEdit[n]!==undefined&&<button onClick={()=>guardarTarifa(n)} style={{...sBtn(C.dark),padding:"8px 12px",fontSize:13}}>Guardar</button>}
+        </div>
+        {!enCalc&&<button onClick={()=>abrirCalc(n)} disabled={!t} style={{...sBtn(C.green,true),marginTop:12,fontSize:15,opacity:t?1:0.5}}>{t?"💵 Calcular próximo pago":"Pon la tarifa por día para calcular"}</button>}
+        {enCalc&&<div style={{background:"#F7F4EF",borderRadius:12,padding:12,marginTop:12}}>
+          <div style={{display:"flex",gap:8}}>
+            <div style={{flex:1}}><div style={{fontSize:11,color:C.muted}}>Desde</div><input type="date" style={{...sInput,padding:"8px"}} value={calc.desde} onChange={e=>setCalc(c=>({...c,desde:e.target.value,cargando:true}))}/></div>
+            <div style={{flex:1}}><div style={{fontSize:11,color:C.muted}}>Hasta</div><input type="date" style={{...sInput,padding:"8px"}} value={calc.hasta} onChange={e=>setCalc(c=>({...c,hasta:e.target.value,cargando:true}))}/></div>
+          </div>
+          {calc.cargando?<div style={{color:C.muted,marginTop:10}}>Calculando…</div>:calc.error&&!calc.listaDias?<div style={{color:C.red,marginTop:10,fontSize:13}}>{calc.error}</div>:<>
+            <div style={{marginTop:12}}>
+              {calc.listaDias.length===0&&<div style={{fontSize:13,color:C.muted}}>Sin turnos en la app en estas fechas.</div>}
+              {calc.listaDias.map((d,i)=>(<label key={d.dia} style={{display:"flex",gap:8,alignItems:"center",padding:"6px 0",borderBottom:`1px solid ${C.border}`,fontSize:13,cursor:"pointer",background:d.raro&&!d.nVentas?"#FFF6E0":"transparent"}}>
+                <input type="checkbox" checked={d.cuenta} onChange={e=>setCalc(c=>{ const l=c.listaDias.map((x,j)=>j===i?{...x,cuenta:e.target.checked}:x); return {...c,listaDias:l,dias:String(l.filter(x=>x.cuenta).length)}; })}/>
+                <span style={{flex:1}}><b>{new Date(d.dia+"T12:00:00").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"})}</b> · abrió {String(d.hora).padStart(2,"0")}:00{d.tiendas?` · ${d.tiendas}`:""}{d.raro&&!d.nVentas?<span style={{color:C.orange,fontWeight:700}}> · de madrugada y sin ventas</span>:""}</span>
+                <span style={{color:C.muted,whiteSpace:"nowrap"}}>{d.nVentas} vtas · {fmt(d.monto)}</span>
+              </label>))}
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:12,gap:8}}>
+              <div style={{fontSize:14}}>Días a pagar<div style={{fontSize:11,color:C.muted}}>los marcados arriba (puedes cambiar el número)</div></div>
+              <input inputMode="numeric" style={{...sInput,width:70,padding:"8px",textAlign:"center",fontWeight:800}} value={calc.dias} onChange={e=>setCalc(c=>({...c,dias:e.target.value.replace(/\D/g,"")}))} aria-label="Días trabajados"/>
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"6px 0"}}><span>{Number(calc.dias)||0} días × {fmt(t)}</span><b>{fmt((Number(calc.dias)||0)*t)}</b></div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"6px 0"}}><span>Comisión {comisionPct}% de {fmt(calc.ventas)} ({calc.nVentas} ventas)</span><b>{fmt(Math.round(calc.ventas*comisionPct/100))}</b></div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:18,padding:"8px 0 0",borderTop:`2px solid ${C.text}`,marginTop:4}}><b>Total a pagar</b><b style={{color:C.green}}>{fmt((Number(calc.dias)||0)*t+Math.round(calc.ventas*comisionPct/100))}</b></div>
+            <div style={{fontSize:11,color:C.muted,marginTop:4}}>Las ventas se cuentan por la hora real de cada venta. Si trabajó un día sin abrir turno en la app, súmalo al número de días.</div>
+            {calc.error&&<div style={{color:C.red,marginTop:8,fontSize:13}}>{calc.error}</div>}
+            <div style={{display:"flex",gap:8,marginTop:12}}>
+              <button onClick={()=>setCalc(null)} style={{...sBtn(C.white,true),color:C.text,border:`1px solid ${C.border}`,flex:1,fontSize:14}}>Cancelar</button>
+              <button onClick={pagar} style={{...sBtn(C.green,true),flex:2,fontSize:14}}>✓ Marcar como pagado</button>
+            </div></>}
+        </div>}
+        {ps.length>0&&<button onClick={()=>setVerHist(verHist===n?null:n)} style={{background:"none",border:"none",color:C.purple,fontSize:13,fontWeight:700,marginTop:10,cursor:"pointer",fontFamily:"inherit",padding:0}}>{verHist===n?"Ocultar pagos":`Ver pagos (${ps.length})`}</button>}
+        {verHist===n&&ps.map(p=>(<div key={p.id} style={{borderTop:`1px solid ${C.border}`,padding:"8px 0",fontSize:13}}>
+          <div style={{display:"flex",justifyContent:"space-between"}}><span>{finFecha(p.desde)} – {finFecha(p.hasta)} · pagado {finFecha(p.pagado_el)}</span><b>{fmt(Number(p.total))}</b></div>
+          <div style={{color:C.muted,fontSize:12}}>{p.dias} días × {fmt(Number(p.tarifa_dia))} + comisión {fmt(Number(p.comision))} (ventas {fmt(Number(p.ventas))})
+            {borrar!==p.id?<button onClick={()=>setBorrar(p.id)} style={{background:"none",border:"none",color:C.red,fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>eliminar</button>
+            :<span> · ¿Eliminar? <button onClick={()=>borrarPago(p.id)} style={{background:"none",border:"none",color:C.red,fontWeight:800,fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>Sí</button><button onClick={()=>setBorrar(null)} style={{background:"none",border:"none",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>No</button></span>}</div>
+        </div>))}
+      </div>); })}
+  </>);
 }
 
 function ConfigEquipo({cfg,allSales}){
