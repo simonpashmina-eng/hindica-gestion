@@ -198,6 +198,8 @@ const ROPA_ITEMS = {
 const PRECIO_OUTLET = 10000;   // todas las prendas outlet a $10.000
 // Productos sin descuento de socia (como el outlet) y su precio fijo si la dueña no puso otro en la lista
 const SIN_DESCUENTO = {"Top reversible":10000};
+// Descuentos del Club (20% bienvenida / 5% socia). Apagados desde dic 2026: en tienda se da 30% a todas. Poner true para volver a activarlos.
+const CLUB_CON_DESCUENTO = false;
 // Dos versiones de precio para la ropa (según el material). Los nombres y precios se editan en ⚙️
 const CON_VERSION = ["Faldas","Tops","Pantalones","Vestidos"];
 const tieneVersion = cat => CON_VERSION.includes(cat);
@@ -287,8 +289,7 @@ const PREGUNTAS = [
   {p:0,q:"Te dice que NO es socia. ¿Qué haces?",ops:["Le explicas el Club al tiro","Le muestras el QR","Le preguntas su nombre igual","Nada, la dejas mirar"],c:2},
   {p:0,q:"¿Cuándo le explicas el Club a una clienta?",ops:["Apenas entra","Si ella pregunta o al momento de pagar","Nunca","Solo si compra mucho"],c:1},
   {p:0,q:"¿Cuántas veces conviene usar el nombre de la clienta durante la visita?",ops:["Una vez","Al menos tres, de forma natural","En cada frase","No es necesario"],c:1},
-  {p:0,q:"¿Cuánto descuento tiene una clienta que se une al Club hoy?",ops:["5%","10%","20% en su primera compra","3 x 2"],c:2},
-  {p:0,q:"Una socia ya usó su 20% de bienvenida. ¿Qué descuento tiene ahora?",ops:["20% otra vez","Ninguno","5% en todas sus compras","10%"],c:2},
+  {p:0,q:"¿Qué recibe una socia del Club Hindica?",ops:["20% en su primera compra","Un regalo de cumpleaños y ofertas primero","5% en todo","Nada"],c:1},
   {p:0,q:"¿Cuántos mensajes al año recibe una socia como máximo?",ops:["Los que sean necesarios","Uno por mes","Máximo 5, incluido el de cumpleaños","Máximo 6"],c:2},
   {p:0,q:"Una socia olvidó su número. ¿Qué haces?",ops:["Le dices que vuelva otro día","La inscribes de nuevo","La buscas por su RUT en la app","Le aplicas el descuento sin buscarla"],c:2},
   {p:0,q:"Una socia viene por su regalo de cumpleaños sin comprar nada. ¿Qué haces?",ops:["Le pides que compre algo","Se lo entregas y lo anotas en la app","Solo si es el día exacto","Solo si compró este año"],c:1},
@@ -596,9 +597,9 @@ const MANUAL_VENTAS = [
   { titulo:"Qué hacer y qué NO hacer", icono:"📋", contenido:"✅ SÍ hacer:" + String.fromCharCode(10) + "• Registrar cada venta inmediatamente" + String.fromCharCode(10) + "• Saludar a todas las clientas" + String.fromCharCode(10) + "• Ser honesta con la caja siempre" + String.fromCharCode(10) + "• Avisar si falta algo antes de que sea problema" + String.fromCharCode(10) + "• Dejar la tienda ordenada siempre" + String.fromCharCode(10) + String.fromCharCode(10) + "❌ NO hacer:" + String.fromCharCode(10) + "• Cobrar sin registrar en la app" + String.fromCharCode(10) + "• Guardar efectivo fuera de la caja" + String.fromCharCode(10) + "• Decir te queda perfecto si no es verdad" + String.fromCharCode(10) + "• Ignorar los avisos de la app" + String.fromCharCode(10) + "• Salir sin completar el cierre" },
   { titulo:"Primer contacto: ¿Eres socia?", icono:"👋", contenido:"Cuando una clienta entra a la tienda:" + String.fromCharCode(10) + "" + String.fromCharCode(10) + "1. Salúdala con calidez y mírala a los ojos: ¡Hola, bienvenida a Hindica!" + String.fromCharCode(10) + "2. Dale un momento para mirar y pregunta: ¿Eres socia del Club Hindica?" + String.fromCharCode(10) + "3. Responda lo que responda, pregúntale su nombre:" + String.fromCharCode(10) + "   • Si dice sí: ¡Qué bueno verte! ¿Cómo te llamas?" + String.fromCharCode(10) + "   • Si dice no: ¡No te preocupes! ¿Cómo te llamas?" + String.fromCharCode(10) + "4. Preséntate: Yo soy [tu nombre]. Cualquier cosa, me dices." + String.fromCharCode(10) + "5. NO le expliques el Club en ese momento. Solo si ella pregunta, o al momento de pagar." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Por qué funciona: la pregunta hace que el Club exista en su cabeza sin venderle nada. Y saber su nombre cambia toda la conversación." },
   { titulo:"Usa su nombre", icono:"💛", contenido:"Úsalo al menos tres veces durante la visita:" + String.fromCharCode(10) + "• Al saludar" + String.fromCharCode(10) + "• Al recomendar: Camila, este turquesa te va a quedar precioso" + String.fromCharCode(10) + "• En caja" + String.fromCharCode(10) + "• Al despedirte: ¡Gracias, Camila, que lo disfrutes!" + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Para recordarlo: repítelo en voz alta apenas te lo dice y asócialo con algo que lleva puesto." + String.fromCharCode(10) + "Natural, nunca forzado: no en cada frase." + String.fromCharCode(10) + "Si se te olvida, pide perdón con humor y pregúntale de nuevo. Es mejor que evitarlo." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Si es socia, la app te muestra su nombre y su color favorito al registrar la venta. Úsalos." },
-  { titulo:"El Club en caja", icono:"🧾", contenido:"Al registrar la venta, la app te pregunta: ¿Es socia del Club?" + String.fromCharCode(10) + "" + String.fromCharCode(10) + "SI ES SOCIA:" + String.fromCharCode(10) + "• Pídele su número de socia (o su RUT, si lo olvidó) y búscala en la app." + String.fromCharCode(10) + "• La app te dice qué descuento corresponde: 20% de bienvenida (una sola vez) o 5%." + String.fromCharCode(10) + "• Escribe el precio normal: la app calcula cuánto cobrar." + String.fromCharCode(10) + "• Si aparece regalo de cumpleaños disponible, cuéntale. Si está de cumpleaños, ¡salúdala!" + String.fromCharCode(10) + "" + String.fromCharCode(10) + "SI NO ES SOCIA:" + String.fromCharCode(10) + "Antes de pagar: ¿Te quieres unir al Club Hindica? Es gratis, toma un minuto y hoy mismo tienes 20% de descuento en esta compra." + String.fromCharCode(10) + "Muéstrale el QR del mesón. Cuando termine te muestra su número: búscala y aplica el 20%." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Si no quiere: ¡Perfecto! Cuando quieras, el QR está aquí. Nunca insistas." + String.fromCharCode(10) + "Si no puede escanear: inscríbela tú desde club-hindica.vercel.app, con ella al lado." },
-  { titulo:"Beneficios y reglas del Club", icono:"🌿", contenido:"El Club Hindica es gratis, para siempre. Cada socia tiene un número desde el 1001." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "• 20% de descuento una sola vez, en su primera compra como socia. Ese día no se suma al 5%." + String.fromCharCode(10) + "• 5% en todas sus compras, en todas las tiendas." + String.fromCharCode(10) + "• Regalo de cumpleaños sin comprar nada: lo retira cuando quiera desde su mes de cumpleaños. Uno por año." + String.fromCharCode(10) + "• Ofertas exclusivas y acceso antes que nadie a ediciones especiales y colecciones nuevas." + String.fromCharCode(10) + "• Invitaciones a los eventos VIP del Club." + String.fromCharCode(10) + "• Máximo 5 mensajes de WhatsApp al año, incluido el saludo de cumpleaños." + String.fromCharCode(10) + "• Sus datos no se comparten con nadie." },
-  { titulo:"Preguntas sobre el Club", icono:"🛡️", contenido:"¿Me van a llenar de mensajes?" + String.fromCharCode(10) + "Para nada: máximo 5 al año, incluido tu saludo de cumpleaños. El sistema no nos deja mandar más." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Tengo que pagar algo?" + String.fromCharCode(10) + "Nada. Es gratis, para siempre." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Para qué quieren mi RUT?" + String.fromCharCode(10) + "Para que el descuento de bienvenida sea uno por persona. Se guarda cifrado: nadie del equipo puede verlo." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Para qué quieren mis datos?" + String.fromCharCode(10) + "Para reconocerte como socia, darte tu regalo de cumpleaños e invitarte a eventos. No los compartimos con nadie." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Tengo que comprar algo ahora?" + String.fromCharCode(10) + "No. Tu 20% te espera en tu primera compra, cuando quieras." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Olvidé mi número." + String.fromCharCode(10) + "Lo busco con tu RUT, o lo tienes en tu chat de WhatsApp con Hindica." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Quiero salir del Club." + String.fromCharCode(10) + "Escribe BAJA a nuestro WhatsApp o dímelo, y lo anotamos." },
+  { titulo:"El Club en caja", icono:"🧾", contenido:"Al registrar la venta, la app te pregunta: ¿Es socia del Club?" + String.fromCharCode(10) + "" + String.fromCharCode(10) + "SI ES SOCIA:" + String.fromCharCode(10) + "• Pídele su número de socia (o su RUT, si lo olvidó) y búscala en la app." + String.fromCharCode(10) + "• Anota su nombre (y su número si lo sabe). El Club ya no tiene descuento en caja: en tienda todas tienen 30%." + String.fromCharCode(10) + "• Escribe el precio normal: la app calcula cuánto cobrar." + String.fromCharCode(10) + "• Si aparece regalo de cumpleaños disponible, cuéntale. Si está de cumpleaños, ¡salúdala!" + String.fromCharCode(10) + "" + String.fromCharCode(10) + "SI NO ES SOCIA:" + String.fromCharCode(10) + "Antes de pagar: ¿Te quieres unir al Club Hindica? Es gratis, toma un minuto: te llega un regalo en tu cumpleaños y te avisamos primero de colecciones nuevas y ofertas." + String.fromCharCode(10) + "Muéstrale el QR del mesón. Cuando termine te muestra su número: anótalo en la venta." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Si no quiere: ¡Perfecto! Cuando quieras, el QR está aquí. Nunca insistas." + String.fromCharCode(10) + "Si no puede escanear: inscríbela tú desde club-hindica.vercel.app, con ella al lado." },
+  { titulo:"Beneficios y reglas del Club", icono:"🌿", contenido:"El Club Hindica es gratis, para siempre. Cada socia tiene un número desde el 1001." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "• Regalo de cumpleaños, sin necesidad de comprar." + String.fromCharCode(10) + "• Ofertas exclusivas y acceso primero a colecciones nuevas." + String.fromCharCode(10) + "• Regalo de cumpleaños sin comprar nada: lo retira cuando quiera desde su mes de cumpleaños. Uno por año." + String.fromCharCode(10) + "• Ofertas exclusivas y acceso antes que nadie a ediciones especiales y colecciones nuevas." + String.fromCharCode(10) + "• Invitaciones a los eventos VIP del Club." + String.fromCharCode(10) + "• Máximo 5 mensajes de WhatsApp al año, incluido el saludo de cumpleaños." + String.fromCharCode(10) + "• Sus datos no se comparten con nadie." },
+  { titulo:"Preguntas sobre el Club", icono:"🛡️", contenido:"¿Me van a llenar de mensajes?" + String.fromCharCode(10) + "Para nada: máximo 5 al año, incluido tu saludo de cumpleaños. El sistema no nos deja mandar más." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Tengo que pagar algo?" + String.fromCharCode(10) + "Nada. Es gratis, para siempre." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Para qué quieren mi RUT?" + String.fromCharCode(10) + "Para que el descuento de bienvenida sea uno por persona. Se guarda cifrado: nadie del equipo puede verlo." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Para qué quieren mis datos?" + String.fromCharCode(10) + "Para reconocerte como socia, darte tu regalo de cumpleaños e invitarte a eventos. No los compartimos con nadie." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "¿Tengo que comprar algo ahora?" + String.fromCharCode(10) + "No. Te unes gratis ahora y tus beneficios te esperan cuando quieras." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Olvidé mi número." + String.fromCharCode(10) + "Lo busco con tu RUT, o lo tienes en tu chat de WhatsApp con Hindica." + String.fromCharCode(10) + "" + String.fromCharCode(10) + "Quiero salir del Club." + String.fromCharCode(10) + "Escribe BAJA a nuestro WhatsApp o dímelo, y lo anotamos." },
   { titulo:"Preguntas frecuentes", icono:"❓", contenido:"¿Y si no sé el precio de algo?" + String.fromCharCode(10) + "Pregunta o busca en la app. Nunca inventes un precio." + String.fromCharCode(10) + String.fromCharCode(10) + "¿Y si una clienta se enoja?" + String.fromCharCode(10) + "Calmada y amable. Si se complica, avisa a la dueña." + String.fromCharCode(10) + String.fromCharCode(10) + "¿Y si me equivoco en una venta?" + String.fromCharCode(10) + "Avisa a la dueña de inmediato. Siempre hay solución." + String.fromCharCode(10) + String.fromCharCode(10) + "¿Y si la caja no cuadra?" + String.fromCharCode(10) + "Sé honesta. Anota la diferencia real." + String.fromCharCode(10) + String.fromCharCode(10) + "¿Y si llego tarde?" + String.fromCharCode(10) + "Avisa ANTES. Siempre." },
 ];
 const OBJECIONES = [
@@ -627,14 +628,14 @@ const OBJECIONES = [
     objecion: "Está muy caro",
     icono: "💰",
     principio: "El precio no se defiende. Se explica el valor.",
-    respuesta: "Te entiendo. Fíjate que cada prenda es hecha a mano en India, y de este estampado en particular llegan solo tres a todo Chile." + String.fromCharCode(10) + String.fromCharCode(10) + "No es ropa que vas a ver en otra persona." + String.fromCharCode(10) + String.fromCharCode(10) + "Si sigue dudando: ¿Sabías que tenemos el Club Hindica? Es gratis y si te inscribes hoy tienes 20% de descuento en esta compra.",
+    respuesta: "Te entiendo. Fíjate que cada prenda es hecha a mano en India, y de este estampado en particular llegan solo tres a todo Chile." + String.fromCharCode(10) + String.fromCharCode(10) + "No es ropa que vas a ver en otra persona." + String.fromCharCode(10) + String.fromCharCode(10) + "Si sigue dudando: ¿Sabías que tenemos el Club Hindica? Es gratis: regalo de cumpleaños y te avisamos primero de las colecciones nuevas.",
     noHacer: "No te disculpes por el precio. No ofrezcas descuento inmediatamente."
   },
   {
     objecion: "¿Me haces un descuento?",
     icono: "🎁",
     principio: "Nunca improvises descuentos. Redirige al Club.",
-    respuesta: "No manejamos descuentos, pero tenemos algo mejor: el Club Hindica." + String.fromCharCode(10) + String.fromCharCode(10) + "Te inscribes gratis y hoy tienes 20% de descuento. Después, 5% en todas tus compras y un regalo en tu cumpleaños." + String.fromCharCode(10) + String.fromCharCode(10) + "¿Te inscribo ahora? Toma un minuto y el beneficio aplica hoy mismo.",
+    respuesta: "No manejamos descuentos, pero tenemos algo mejor: el Club Hindica." + String.fromCharCode(10) + String.fromCharCode(10) + "Te inscribes gratis: un regalo en tu cumpleaños, ofertas exclusivas y te enteras primero de las colecciones nuevas." + String.fromCharCode(10) + String.fromCharCode(10) + "¿Te inscribo ahora? Toma un minuto y el beneficio aplica hoy mismo.",
     noHacer: "Nunca inventes un descuento por tu cuenta. Nunca digas déjame preguntar a la dueña."
   },
   {
@@ -669,7 +670,7 @@ const OBJECIONES = [
     objecion: "Está lindo pero no ahora",
     icono: "⏳",
     principio: "Entiende si es tema de plata o de momento.",
-    respuesta: "Te entiendo perfecto. ¿Te lo aparto para más adelante?" + String.fromCharCode(10) + String.fromCharCode(10) + "O si prefieres, inscríbete al Club Hindica ahora (es gratis) y tu 20% de bienvenida te espera para cuando vuelvas." + String.fromCharCode(10) + String.fromCharCode(10) + "Y te avisamos cuando lleguen cosas nuevas que te puedan gustar.",
+    respuesta: "Te entiendo perfecto. ¿Te lo aparto para más adelante?" + String.fromCharCode(10) + String.fromCharCode(10) + "O si prefieres, inscríbete al Club Hindica ahora (es gratis) y te avisamos de las novedades." + String.fromCharCode(10) + String.fromCharCode(10) + "Y te avisamos cuando lleguen cosas nuevas que te puedan gustar.",
     noHacer: "No insistas. Convierte la visita en un dato para el Club."
   },
 ];
@@ -1755,7 +1756,7 @@ function PanelDuena({cfg,recargar,marcarAlertas,embajadoras=[],setEmbajadoras,pa
           </div>
           <div style={sCard()}>
             <div style={{fontSize:15,fontWeight:800,marginBottom:6}}>Clave del Club en este equipo</div>
-            <div style={{fontSize:13,color:C.muted,marginBottom:10}}>Las vendedoras <b>no</b> necesitan la clave: al vender a una socia anotan su nombre y eligen 20% (primera compra) o 5%. Solo en el teléfono donde guardes la clave se puede buscar a la socia con sus datos.</div>
+            <div style={{fontSize:13,color:C.muted,marginBottom:10}}>Las vendedoras <b>no</b> necesitan la clave: al vender a una socia anotan su nombre (el Club no tiene descuento en caja por ahora). Solo en el teléfono donde guardes la clave se puede buscar a la socia con sus datos.</div>
             <div style={{display:"flex",gap:8,marginBottom:10}}>
               <input id="claveClubDuena" type="password" style={sInput} placeholder={clubClave.get()?"Guardada en este equipo ✓":"Clave del Club"}/>
               <button onClick={async()=>{ const el=document.getElementById("claveClubDuena"); const v=(el&&el.value||"").trim(); if(!v)return; const r=await clubRpc("club_buscar",{p_clave:v,p_numero:0}); if(r.error&&r.error.startsWith("Clave"))return alert(r.error); clubClave.set(v); el.value=""; alert("Clave guardada en este equipo ✓"); }} style={{...sBtn(C.purple),padding:"12px 16px"}}>Guardar</button>
@@ -1832,7 +1833,7 @@ function OfertasSocias({cfg}){
   return(
     <div style={sCard({border:`2px solid ${C.gold}`})}>
       <div style={{fontSize:16,fontWeight:800,marginBottom:4}}>⭐ Ofertas exclusivas socias</div>
-      <div style={{fontSize:13,color:C.muted,marginBottom:12}}>Precio especial solo para socias, y además se aplica su descuento de socia (5%, o 20% en su compra de bienvenida). Si la clienta no es socia, la app le sugiere a la vendedora ofrecerle el Club.</div>
+      <div style={{fontSize:13,color:C.muted,marginBottom:12}}>Precio especial solo para socias. Si la clienta no es socia, la app le sugiere a la vendedora ofrecerle el Club.</div>
       {lista.length===0&&<div style={{fontSize:13,color:C.muted,marginBottom:8}}>Aún no hay ofertas.</div>}
       {lista.map(o=>(
         <div key={o.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,padding:"10px 0",borderBottom:`1px solid ${C.border}`}}>
@@ -1954,7 +1955,7 @@ function VentasDelDia({k,tienda,allSales,setAllSales,setAllStock,onClose}){
       if(!r.ok||!Array.isArray(borradas)||borradas.length===0){ setBorrando(false); setConfirmar(null); return setMsg("⚠️ La base no dejó eliminar la venta. Avísale a Claude para activar el permiso de borrar en Supabase."); }
       setAllSales(p=>p.filter(x=>x.id!==s.id));
       // devolver la prenda al stock de esa tienda
-      if(s.tienda&&s.producto) setAllStock(prev=>{ const tot=prev.filter(x=>x.ubicacion===s.tienda&&x.producto===s.producto&&x.cantidad>0).reduce((a,x)=>a+x.cantidad,0); const joy=s.categoria==="Joyería"; return ajustarTotal(prev,s.tienda,s.producto,tot+1,{tipo:joy?"joyeria":"ropa",categoria:joy?"":s.categoria}); });
+      if(s.tienda&&s.producto&&s.categoria!=="Cambio") setAllStock(prev=>{ const tot=prev.filter(x=>x.ubicacion===s.tienda&&x.producto===s.producto&&x.cantidad>0).reduce((a,x)=>a+x.cantidad,0); const joy=s.categoria==="Joyería"; return ajustarTotal(prev,s.tienda,s.producto,tot+1,{tipo:joy?"joyeria":"ropa",categoria:joy?"":s.categoria}); });
       setMsg(`✓ Venta eliminada: ${s.producto} ${fmt(s.precio)}. Se devolvió 1 al stock de ${s.tienda}.`);
     }catch(e){ setMsg("⚠️ No se pudo eliminar. Revisa la conexión e intenta de nuevo."); }
     setBorrando(false); setConfirmar(null);
@@ -2528,7 +2529,7 @@ function ConfigLocales({cfg,allSales}){
   </>);
 }
 
-function Apertura({tienda,seller,onComplete}){
+function Apertura({tienda,seller,onComplete,onBack}){
   const [checks,setChecks]=useState({});
   const [fotoTienda,setFotoTienda]=useState(null);
   const [fotoTablero,setFotoTablero]=useState(null);
@@ -2540,7 +2541,7 @@ function Apertura({tienda,seller,onComplete}){
   const toggle=id=>setChecks(p=>({...p,[id]:!p[id]}));
   return(
     <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}>
-      <Header title="Apertura de Tienda" subtitle={`${tienda} · ${fmtTime(new Date())}`}/>
+      <Header title="Apertura de Tienda" subtitle={`${tienda} · ${fmtTime(new Date())}`} onBack={onBack}/>
       <div style={{padding:"20px 20px 0"}}>
         <div style={sCard()}><div style={{fontSize:16,fontWeight:800,marginBottom:14}}>Lista de apertura</div>{LISTA_APERTURA.map(item=><CheckItem key={item.id} label={item.label} checked={!!checks[item.id]} onToggle={()=>toggle(item.id)}/>)}</div>
         <div style={sCard()}><div style={{fontSize:16,fontWeight:800,marginBottom:4}}>¿Falta algo?</div><div style={{fontSize:13,color:C.muted,marginBottom:12}}>Bolsas, papel, perchas…</div><textarea style={{...sInput,height:76,resize:"none"}} placeholder="Ej: Se acabaron las bolsas medianas..." value={insumos} onChange={e=>setInsumos(e.target.value)}/></div>
@@ -2592,7 +2593,65 @@ const embApi = {
 };
 const colorNivel = n => n==="Platino"?"#6B7A8F":n==="Oro"?C.gold:C.purple;
 
-function BuscarTicket(){
+// ════════════ HACER UN CAMBIO ════════════
+// La clienta devuelve artículos y se lleva otros. Si lo nuevo vale más, paga el saldo (cuenta como venta). Si vale menos, no se devuelve dinero.
+function HacerCambio({tienda,seller,inicial,onGuardar,onCancel}){
+  const precioLista=pr=>{ const c=catDeProducto(pr); return precioDe({categoria:c,producto:pr}); };
+  const [dev,setDev]=useState(()=>(inicial&&inicial.length)?inicial.map(x=>({producto:x.producto,categoria:x.categoria||catDeProducto(x.producto),precio:x.precio||0,vuelve:true})):[{producto:"",categoria:"",precio:0,vuelve:true}]);
+  const [lleva,setLleva]=useState([{producto:"",categoria:"",precio:0}]);
+  const [pago,setPago]=useState(null); const [nota,setNota]=useState(""); const [guardando,setGuardando]=useState(false); const [msg,setMsg]=useState("");
+  const totDev=dev.filter(x=>x.producto).reduce((a,x)=>a+(Number(x.precio)||0),0);
+  const totLleva=lleva.filter(x=>x.producto).reduce((a,x)=>a+(Number(x.precio)||0),0);
+  const saldo=totLleva-totDev;
+  const listo=dev.some(x=>x.producto)&&lleva.some(x=>x.producto)&&(saldo<=0||pago);
+  const fila=(lista,setLista,i,conVuelve)=>{ const x=lista[i]; const upd=(k,v)=>setLista(l=>l.map((y,j)=>j===i?{...y,[k]:v}:y));
+    return(<div key={i} style={{borderTop:i?`1px solid ${C.border}`:"none",padding:"10px 0"}}>
+      <div style={{display:"flex",gap:8}}>
+        <select style={{...sInput,flex:1,padding:"10px"}} value={x.producto} onChange={e=>{ const pr=e.target.value; setLista(l=>l.map((y,j)=>j===i?{...y,producto:pr,categoria:catDeProducto(pr),precio:precioLista(pr)||y.precio}:y)); }} aria-label="Producto">
+          <option value="">— Producto —</option>{PED_CATALOGO.map(([c,ps])=><optgroup key={c} label={c}>{ps.map(pr=><option key={pr} value={pr}>{pr}</option>)}</optgroup>)}</select>
+        {lista.length>1&&<button onClick={()=>setLista(l=>l.filter((_,j)=>j!==i))} aria-label="Quitar" style={{border:"none",background:"none",fontSize:16,cursor:"pointer"}}>🗑️</button>}
+      </div>
+      {x.producto&&<div style={{display:"flex",gap:8,alignItems:"center",marginTop:8}}>
+        <div style={{fontSize:13,color:C.muted}}>Precio $</div>
+        <input inputMode="numeric" style={{...sInput,padding:"10px",width:130}} value={x.precio?Number(x.precio).toLocaleString("es-CL"):""} onChange={e=>upd("precio",Number(e.target.value.replace(/\D/g,""))||0)} aria-label="Precio"/>
+        {conVuelve&&<label style={{fontSize:13,display:"flex",gap:6,alignItems:"center",marginLeft:"auto"}}><input type="checkbox" checked={x.vuelve} onChange={e=>upd("vuelve",e.target.checked)}/> vuelve a la venta</label>}
+      </div>}
+    </div>); };
+  const guardar=async()=>{ if(!listo||guardando)return; setGuardando(true); setMsg("");
+    const r=await onGuardar({devuelve:dev.filter(x=>x.producto),lleva:lleva.filter(x=>x.producto),saldo,pago,nota:nota.trim()});
+    setGuardando(false); if(r&&r.error)setMsg(r.error); };
+  const lbl={fontSize:16,fontWeight:800,marginBottom:4};
+  return(<div>
+    <div style={sCard()}>
+      <div style={lbl}>↩️ Lo que devuelve</div>
+      <div style={{fontSize:12,color:C.muted,marginBottom:4}}>Con el precio que pagó (si tiene ticket, búscalo arriba y se llena solo).</div>
+      {dev.map((_,i)=>fila(dev,setDev,i,true))}
+      <button onClick={()=>setDev(l=>[...l,{producto:"",categoria:"",precio:0,vuelve:true}])} style={{...sBtn(C.white,true),color:C.dark,border:`1.5px dashed ${C.dark}`,marginTop:6,fontSize:14}}>＋ Otro artículo que devuelve</button>
+    </div>
+    <div style={sCard()}>
+      <div style={lbl}>🛍️ Lo que se lleva</div>
+      {lleva.map((_,i)=>fila(lleva,setLleva,i,false))}
+      <button onClick={()=>setLleva(l=>[...l,{producto:"",categoria:"",precio:0}])} style={{...sBtn(C.white,true),color:C.dark,border:`1.5px dashed ${C.dark}`,marginTop:6,fontSize:14}}>＋ Otro artículo que se lleva</button>
+    </div>
+    <div style={sCard({background:saldo>0?"#FFF6E0":"#F0EDE8"})}>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"3px 0"}}><span>Devuelve</span><b>{fmt(totDev)}</b></div>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"3px 0"}}><span>Se lleva</span><b>{fmt(totLleva)}</b></div>
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:18,padding:"8px 0 0",marginTop:6,borderTop:`2px solid ${C.text}`}}><b>{saldo>0?"Saldo a pagar":"Saldo"}</b><b style={{color:saldo>0?C.orange:C.text}}>{fmt(Math.max(0,saldo))}</b></div>
+      {saldo<0&&<div style={{fontSize:13,color:C.muted,marginTop:6}}>Lo que se lleva vale {fmt(-saldo)} menos. <b>No se devuelve dinero.</b></div>}
+      {saldo>0&&<><div style={{fontSize:13,fontWeight:700,margin:"12px 0 8px"}}>¿Cómo paga el saldo?</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>{MEDIOS_PAGO.map(m=><button key={m.id} onClick={()=>setPago(m.id)} style={{padding:"10px",borderRadius:10,border:`2px solid ${pago===m.id?C.dark:C.border}`,background:pago===m.id?C.dark:C.white,color:pago===m.id?C.white:C.text,fontWeight:700,fontSize:14,cursor:"pointer",fontFamily:"inherit"}}>{m.icon} {m.label}</button>)}</div>
+        <div style={{fontSize:12,color:C.muted,marginTop:8}}>El saldo se suma a tus ventas de hoy.</div></>}
+    </div>
+    <div style={sCard()}><input style={sInput} placeholder="Nota (opcional): motivo del cambio, talla…" value={nota} onChange={e=>setNota(e.target.value)}/></div>
+    {msg&&<div style={{color:C.red,fontSize:13,fontWeight:700,marginBottom:10}}>{msg}</div>}
+    <div style={{display:"flex",gap:8}}>
+      <button onClick={onCancel} style={{...sBtn(C.white,true),color:C.text,border:`1px solid ${C.border}`,flex:1}}>Cancelar</button>
+      <button onClick={guardar} disabled={!listo||guardando} style={{...sBtn(C.green,true),flex:2,opacity:(!listo||guardando)?0.5:1}}>{guardando?"Guardando…":saldo>0?`✓ Guardar cambio · cobrar ${fmt(saldo)}`:"✓ Guardar cambio"}</button>
+    </div>
+  </div>);
+}
+
+function BuscarTicket({onUsar}){
   const [t,setT]=useState("");
   const [res,setRes]=useState(null);
   const [cargando,setCargando]=useState(false);
@@ -2626,6 +2685,7 @@ function BuscarTicket(){
         </div>))}
         <div style={{display:"flex",justifyContent:"space-between",paddingTop:10,fontWeight:800}}><div>Total pagado</div><div>{fmt(total)}</div></div>
         <div style={{fontSize:12,color:C.muted,marginTop:8}}>Para el cambio, toma en cuenta lo que se pagó, no el precio de la etiqueta.</div>
+        {onUsar&&<button onClick={()=>onUsar(res.items)} style={{...sBtn(C.gold,true),marginTop:12,fontSize:15}}>🔄 Hacer el cambio con este ticket</button>}
       </div>}
     </div>
   );
@@ -2948,7 +3008,20 @@ function PanelSueldos({allSales,embajadoras,params,guardarParams,equipo}){
   </>);
 }
 
-function TurnoActivo({tienda,seller,sales:salesTurno,ventasPrevias=[],cashMovements,fondo,checksDue,params,onNewSale,onChequeo,onSalidaCaja,onInsumos,onVerStock,onEmbajadoras,onCambios,onCierre}){
+// Salir del turno en este teléfono SIN cerrarlo (p. ej. la dueña probó como vendedora, o cambia la persona). El turno sigue abierto y se retoma con "Continuar mi turno".
+function SalirTurno({onSalir}){
+  const [preguntar,setPreguntar]=useState(false);
+  if(!preguntar)return <button onClick={()=>setPreguntar(true)} style={{display:"block",margin:"10px auto 0",background:"none",border:"none",color:C.muted,fontSize:13,textDecoration:"underline",cursor:"pointer",fontFamily:"inherit"}}>↩︎ Salir sin cerrar el turno (cambiar de usuario)</button>;
+  return(<div style={sCard({background:"#FFF6E0"})}>
+    <div style={{fontSize:14,fontWeight:700,marginBottom:10}}>¿Salir de este turno en este teléfono? El turno NO se cierra: las ventas quedan guardadas y se puede continuar después entrando de nuevo con el PIN.</div>
+    <div style={{display:"flex",gap:8}}>
+      <button onClick={()=>setPreguntar(false)} style={{...sBtn(C.border,true),color:C.text,padding:"12px",fontSize:14}}>No</button>
+      <button onClick={onSalir} style={{...sBtn(C.dark,true),padding:"12px",fontSize:14}}>Sí, salir</button>
+    </div>
+  </div>);
+}
+
+function TurnoActivo({tienda,seller,sales:salesTurno,ventasPrevias=[],cashMovements,fondo,checksDue,params,onNewSale,onChequeo,onSalidaCaja,onInsumos,onVerStock,onEmbajadoras,onCambios,onCierre,onSalir}){
   const sales=[...ventasPrevias,...salesTurno];   // las ventas se cuentan por día (todas las de hoy en esta tienda); la caja, por turno
   const res=resumenVentas(sales);
   const comision=Math.round(res.total*(params?params.comision_pct:3)/100);
@@ -2976,7 +3049,7 @@ function TurnoActivo({tienda,seller,sales:salesTurno,ventasPrevias=[],cashMoveme
         {checksDue&&(<div onClick={onChequeo} style={{background:C.orange,borderRadius:16,padding:"16px 18px",marginBottom:18,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center"}}><div><div style={{color:C.white,fontWeight:800,fontSize:15}}>⏰ Hora de revisar la tienda</div><div style={{color:"rgba(255,255,255,0.75)",fontSize:13,marginTop:2}}>Toca para hacer el chequeo horario</div></div><div style={{color:C.white,fontSize:22}}>→</div></div>)}
         <button onClick={onNewSale} style={{...sBtn(C.orange,true),padding:"20px",fontSize:18,borderRadius:16,marginBottom:14,display:"flex",alignItems:"center",justifyContent:"center",gap:10}}><span>🛍️</span> Registrar venta</button>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:20}}>
-          {[{label:"Chequeo tienda",icon:"🏪",color:C.dark,action:onChequeo},{label:"Mi stock",icon:"📦",color:"#5B6BA8",action:onVerStock},{label:"Salida de caja",icon:"💵",color:C.purple,action:onSalidaCaja},{label:"Reportar insumos",icon:"📋",color:"#5E8A6E",action:onInsumos},{label:"Embajadoras",icon:"⭐",color:C.gold,action:onEmbajadoras},{label:"Cambios (ticket)",icon:"🎁",color:"#B0645A",action:onCambios},{label:"Cerrar turno",icon:"🔒",color:"#888",action:onCierre}].map(({label,icon,color,action})=>(
+          {[{label:"Chequeo tienda",icon:"🏪",color:C.dark,action:onChequeo},{label:"Mi stock",icon:"📦",color:"#5B6BA8",action:onVerStock},{label:"Salida de caja",icon:"💵",color:C.purple,action:onSalidaCaja},{label:"Reportar insumos",icon:"📋",color:"#5E8A6E",action:onInsumos},{label:"Embajadoras",icon:"⭐",color:C.gold,action:onEmbajadoras},{label:"Cambios",icon:"🔄",color:"#B0645A",action:onCambios},{label:"Cerrar turno",icon:"🔒",color:"#888",action:onCierre}].map(({label,icon,color,action})=>(
             <button key={label} onClick={action} style={{background:color,color:C.white,border:"none",borderRadius:14,padding:"16px 10px",fontSize:13,fontWeight:700,cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:6,fontFamily:"inherit"}}><span style={{fontSize:22}}>{icon}</span>{label}</button>
           ))}
         </div>
@@ -2985,6 +3058,7 @@ function TurnoActivo({tienda,seller,sales:salesTurno,ventasPrevias=[],cashMoveme
           {sales.map((sale,i)=>(<div key={i} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:i<sales.length-1?`1px solid ${C.border}`:"none"}}>{sale.foto&&<img src={sale.foto} alt="" style={{width:52,height:52,borderRadius:10,objectFit:"cover",flexShrink:0}}/>}<div style={{flex:1,minWidth:0}}><div style={{fontSize:14,fontWeight:700,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{sale.producto}</div><div style={{fontSize:12,color:C.muted}}>{sale.colorBase}{sale.ticket?` · ticket ${sale.ticket}`:""}</div></div><div style={{textAlign:"right",flexShrink:0}}><div style={{fontSize:15,fontWeight:800}}>{fmt(sale.precio)}</div><div style={{fontSize:11,color:C.muted}}>{MEDIOS_PAGO.find(p=>p.id===sale.pago)?.label}</div></div></div>))}
           <div style={{display:"flex",justifyContent:"space-between",paddingTop:14}}><div style={{fontSize:14,fontWeight:700}}>Efectivo esperado en caja</div><div style={{fontSize:18,fontWeight:800,color:C.green}}>{fmt(cajaEsperada)}</div></div>
         </div>}
+        {onSalir&&<SalirTurno onSalir={onSalir}/>}
       </div>
     </div>
   );
@@ -3001,7 +3075,7 @@ function ClubCaja({tienda,club,setClub}){
   const [nomS,setNomS]=useState(""); const [numS,setNumS]=useState(""); const [primera,setPrimera]=useState(null);
   const socia=club.socia;
   // Sin clave (teléfonos de vendedoras): se anota el nombre de la socia y se elige el descuento. No se leen datos de socias.
-  const confirmarSimple=()=>{ const n=nomS.trim(); if(!n||primera===null)return;
+  const confirmarSimple=()=>{ const n=nomS.trim(); if(!n||(CLUB_CON_DESCUENTO&&primera===null))return;
     const num=/^\d{1,6}$/.test(numS.trim())?Number(numS.trim()):null;
     setClub({decidido:true,socia:{manual:true,numero:num,nombre:n,primer_nombre:n.split(" ")[0],bienvenida_disponible:primera}}); };
 
@@ -3041,7 +3115,7 @@ function ClubCaja({tienda,club,setClub}){
       {socia.manual&&<div style={{height:8}}/>}
       {socia.cumple_hoy&&<div style={{background:"#FDF5E0",color:C.gold,borderRadius:10,padding:"10px 12px",marginBottom:8,fontWeight:800}}>🎂 ¡Hoy es su cumpleaños! Salúdala.</div>}
       {!socia.cumple_hoy&&socia.cumple_este_mes&&<div style={{background:"#FDF5E0",color:C.gold,borderRadius:10,padding:"10px 12px",marginBottom:8,fontWeight:700}}>🎂 Está de cumpleaños este mes</div>}
-      <div style={{fontSize:15,fontWeight:800,color:C.green,marginBottom:socia.regalo==="disponible"?10:0}}>{socia.bienvenida_disponible?"✓ 20% de bienvenida (una sola vez)":"✓ 5% de descuento de socia"}</div>
+      <div style={{fontSize:15,fontWeight:800,color:C.green,marginBottom:socia.regalo==="disponible"?10:0}}>{!CLUB_CON_DESCUENTO?"✓ Socia del Club":socia.bienvenida_disponible?"✓ 20% de bienvenida (una sola vez)":"✓ 5% de descuento de socia"}</div>
       {socia.regalo==="disponible"&&<button onClick={regalo} style={{...sBtn(C.gold,true),fontSize:15,padding:"12px"}}>🎁 Tiene regalo de cumpleaños: entregar</button>}
       {regaloOk&&<div style={{fontSize:13,color:C.green,marginTop:8}}>Regalo anotado ✓</div>}
       {msg&&<div style={{fontSize:13,color:C.red,marginTop:8}}>{msg}</div>}
@@ -3066,7 +3140,7 @@ function ClubCaja({tienda,club,setClub}){
       </div>
       {esSocia===false&&<div style={{marginTop:14}}>
         <div style={{background:"#FEF0E8",borderRadius:12,padding:"12px 14px",fontSize:14,lineHeight:1.5,marginBottom:12}}>
-          <b style={{color:C.orange}}>Ofrécele el Club ahora:</b><br/>"Antes de pagar, ¿te quieres unir al Club Hindica? Es gratis, toma un minuto y hoy mismo tienes 20% de descuento en esta compra."<br/><span style={{color:C.muted}}>Muéstrale el QR del mesón. Si se une, toca "Sí" y busca su número.</span>
+          <b style={{color:C.orange}}>Ofrécele el Club ahora:</b><br/>"Antes de pagar, ¿te quieres unir al Club Hindica? Es gratis y toma un minuto: tienes regalo de cumpleaños y te avisamos primero de las colecciones nuevas."<br/><span style={{color:C.muted}}>Muéstrale el QR del mesón. Si se une, toca "Sí" y busca su número.</span>
         </div>
         <button onClick={()=>setClub({decidido:true,socia:null})} style={{...sBtn(C.dark,true),fontSize:15}}>No quiere unirse · seguir sin Club</button>
       </div>}
@@ -3075,12 +3149,12 @@ function ClubCaja({tienda,club,setClub}){
         <input style={{...sInput,marginBottom:10}} placeholder="Ej: María González" value={nomS} onChange={e=>setNomS(e.target.value)}/>
         <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:6}}>N° de socia (si lo sabe)</div>
         <input style={{...sInput,marginBottom:12}} inputMode="numeric" placeholder="Opcional" value={numS} onChange={e=>setNumS(e.target.value)}/>
-        <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>¿Es su primera compra como socia?</div>
+        {CLUB_CON_DESCUENTO&&<><div style={{fontSize:14,fontWeight:800,marginBottom:8}}>¿Es su primera compra como socia?</div>
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
           <button onClick={()=>setPrimera(true)} style={{...sBtn(primera===true?C.purple:C.white),color:primera===true?C.white:C.text,border:`2px solid ${primera===true?C.purple:C.border}`,fontSize:14}}>Sí · 20%</button>
           <button onClick={()=>setPrimera(false)} style={{...sBtn(primera===false?C.purple:C.white),color:primera===false?C.white:C.text,border:`2px solid ${primera===false?C.purple:C.border}`,fontSize:14}}>No · 5%</button>
-        </div>
-        <button onClick={confirmarSimple} disabled={!nomS.trim()||primera===null} style={{...sBtn(C.purple,true),fontSize:15,opacity:(!nomS.trim()||primera===null)?0.5:1}}>Listo · aplicar descuento</button>
+        </div></>}
+        <button onClick={confirmarSimple} disabled={!nomS.trim()||(CLUB_CON_DESCUENTO&&primera===null)} style={{...sBtn(C.purple,true),fontSize:15,opacity:(!nomS.trim()||(CLUB_CON_DESCUENTO&&primera===null))?0.5:1}}>{CLUB_CON_DESCUENTO?"Listo · aplicar descuento":"Listo"}</button>
       </div>}
       {esSocia===true&&clave&&<div style={{marginTop:14}}>
         <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>Número de socia o RUT</div>
@@ -3114,7 +3188,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
   const socia=club.socia;
   const oferta=producto?buscarOferta(ofertas,categoria,producto,colorBase):null;
   const conOferta=!!(socia&&oferta);   // precio especial de socia; además se aplica su 5% (o 20% de bienvenida)
-  const descSocia=compra?(compra.descuento||0):(socia?(socia.bienvenida_disponible?20:5):0);
+  const descSocia=!CLUB_CON_DESCUENTO?0:compra?(compra.descuento||0):(socia?(socia.bienvenida_disponible?20:5):0);
   const esOutletV=categoria==="Outlet"||!!SIN_DESCUENTO[producto];
   const descuento=esOutletV?0:descSocia;   // el outlet no tiene descuento de socia
   const precioBase=conOferta?oferta.precio:(precio?Number(precio):0);
@@ -3158,7 +3232,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
         </div>}
         {oferta&&club.decidido&&!socia&&!compra&&<div style={sCard({background:"#FFF6E5",border:`2px solid ${C.gold}`})}>
           <div style={{fontSize:15,fontWeight:800,color:C.gold,marginBottom:6}}>⭐ Oferta exclusiva para socias</div>
-          <div style={{fontSize:14,lineHeight:1.5,marginBottom:12}}>Dile: <b>"Este {producto.toLowerCase()} tiene precio especial para socias del Club: {fmt(oferta.precio)}. ¿Te unes? Es gratis, y hoy además tienes 20% de bienvenida: lo llevas a {fmt(Math.round(oferta.precio*0.8))}."</b></div>
+          <div style={{fontSize:14,lineHeight:1.5,marginBottom:12}}>Dile: <b>"Este {producto.toLowerCase()} tiene precio especial para socias del Club: {fmt(oferta.precio)}. ¿Te unes? Es gratis{CLUB_CON_DESCUENTO?<>, y hoy además tienes 20% de bienvenida: lo llevas a {fmt(Math.round(oferta.precio*0.8))}</>:null}."</b></div>
           <button onClick={()=>setClub({decidido:false,socia:null})} style={{...sBtn(C.gold,true),fontSize:14,padding:"12px"}}>Se unió · buscar su número</button>
         </div>}
         {foto&&<div style={sCard()}>
@@ -3171,7 +3245,7 @@ function NuevaVenta({ofertas,embajadoras=[],compra=null,seller,tienda,onSave,onB
             <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",marginBottom:8}}>{descuento?"Precio normal (de la etiqueta)":"Precio"}{categoria==="Outlet"?" · outlet $10.000":""}</div>
             <div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:18,fontWeight:700,color:C.muted}}>$</span><input type="number" style={sInput} placeholder="0" value={precio} onChange={e=>setPrecio(e.target.value)}/></div>
             {precio&&!conOferta&&Number(precio)<1000&&<div style={{marginTop:8,background:"#FDECEA",color:C.red,borderRadius:10,padding:"10px 12px",fontSize:14,fontWeight:700}}>⚠️ El precio mínimo es $1.000. ¿Quisiste escribir {fmt(Number(precio)*1000)}? Escribe el precio completo, sin puntos.</div>}
-            {esOutletV&&socia&&<div style={{marginTop:8,fontSize:13,color:C.muted}}>🏷️ {categoria==="Outlet"?"Outlet":producto}: sin descuento de socia (ni 5% ni bienvenida).</div>}
+            {CLUB_CON_DESCUENTO&&esOutletV&&socia&&<div style={{marginTop:8,fontSize:13,color:C.muted}}>🏷️ {categoria==="Outlet"?"Outlet":producto}: sin descuento de socia (ni 5% ni bienvenida).</div>}
             {descuento>0&&precio&&<div style={{marginTop:10,background:"#E8F5EE",borderRadius:10,padding:"10px 14px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <div style={{fontSize:13,color:C.green,fontWeight:700}}>Club {descuento}% {descuento===20?"(bienvenida)":""}<br/><span style={{fontWeight:400}}>Descuento: {fmt(Number(precio)-precioFinal)}</span></div>
               <div style={{textAlign:"right"}}><div style={{fontSize:11,color:C.muted,textTransform:"uppercase",fontWeight:700}}>A cobrar</div><div style={{fontSize:22,fontWeight:900,color:C.green}}>{fmt(precioFinal)}</div></div>
@@ -3526,6 +3600,8 @@ function HindicaAppInterna(){
     const ids=lista.map(f=>f.id).filter(Boolean);
     if(ids.length){ try{ await cfgApi.actualizar("alertas",`id=in.(${ids.join(",")})`,{vista:true}); }catch(e){} }
   };
+  const [cambioIni,setCambioIni]=useState(null);   // null = buscar ticket; [] o items = formulario de cambio
+  const [cambioMsg,setCambioMsg]=useState("");
   const addFlag=async f=>{
     const flag={...f,hora:new Date()};
     setAllFlags(p=>[...p,flag]);
@@ -3566,7 +3642,8 @@ function HindicaAppInterna(){
 
   if(screen==="login")return W(
     <div style={{minHeight:"100vh",background:C.dark,fontFamily:"system-ui,-apple-system,sans-serif"}}>
-      <div style={{padding:"50px 28px 32px",textAlign:"center"}}>
+      <div style={{padding:"16px 20px 0"}}><button onClick={()=>setMode("selector")} style={{background:"rgba(255,255,255,0.15)",border:"none",color:C.white,borderRadius:8,padding:"6px 14px",fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>← Volver</button></div>
+      <div style={{padding:"30px 28px 32px",textAlign:"center"}}>
         <div style={{fontSize:11,color:"rgba(255,255,255,0.3)",letterSpacing:"5px",textTransform:"uppercase",marginBottom:10}}>BIENVENIDA A</div>
         <div style={{fontSize:44,fontWeight:900,color:C.white,letterSpacing:"8px"}}>HINDICA</div>
         <div style={{width:40,height:3,background:C.orange,margin:"14px auto"}}/>
@@ -3585,8 +3662,8 @@ function HindicaAppInterna(){
     </div>);
   if(screen==="principios")return W(<PrincipiosDiarios seller={seller} onComplete={()=>setScreen("quiz")}/>);
   if(screen==="quiz")return W(<QuizDiario seller={seller} historial={quizStats.filter(s=>s.vendedora===seller)} onComplete={resultados=>{setQuizStats(p=>[...p,...resultados.map(r=>({...r,vendedora:seller,fecha:new Date()}))]);setScreen("opening");}}/>);
-  if(screen==="opening")return W(<Apertura tienda={tienda} seller={seller} onComplete={async data=>{setOpening(data);setScreen("shift");cargarVentasTurno(seller,tienda,new Date(),null);if(data.insumos)addFlag({titulo:"Insumos faltantes en apertura",detalle:data.insumos,tienda,nivel:"amarillo"});try{const r=await db.insert("turnos",{vendedora:seller,tienda,fondo_caja:data.fondo,foto_apertura:data.fotoTienda,foto_tablero_apertura:data.fotoTablero,insumos_faltantes:data.insumos,notas_apertura:data.notas,hora_apertura:data.hora});if(r&&r[0])setTurnoId(r[0].id);}catch(e){}}}/>);
-  if(screen==="shift")return W(<>{avisoPendiente&&<div onClick={async()=>{await ventasApi.reintentar();if(!ventasApi.pendientes().length)setAvisoPendiente(false);}} style={{background:"#FFF1DC",color:"#8A5A12",padding:"10px 16px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>⚠️ Una venta está guardada en este teléfono y se subirá cuando haya señal. No la registres de nuevo. (Toca para reintentar)</div>}<TurnoActivo tienda={tienda} seller={seller} sales={sales} ventasPrevias={ventasPrevias} cashMovements={cashMovements} fondo={opening?.fondo} checksDue={checksDue} params={params} onEmbajadoras={()=>{setTicketEmb("");setScreen("embajadoras");}} onCambios={()=>setScreen("cambios")} onNewSale={()=>{setCompra(null);setScreen("newSale");}} onChequeo={()=>setScreen("chequeo")} onSalidaCaja={()=>setScreen("salidaCaja")} onInsumos={()=>setScreen("insumos")} onVerStock={()=>setScreen("verStock")} onCierre={()=>setScreen("cierre")}/></>);
+  if(screen==="opening")return W(<Apertura tienda={tienda} seller={seller} onBack={()=>setScreen("login")} onComplete={async data=>{setOpening(data);setScreen("shift");cargarVentasTurno(seller,tienda,new Date(),null);if(data.insumos)addFlag({titulo:"Insumos faltantes en apertura",detalle:data.insumos,tienda,nivel:"amarillo"});try{const r=await db.insert("turnos",{vendedora:seller,tienda,fondo_caja:data.fondo,foto_apertura:data.fotoTienda,foto_tablero_apertura:data.fotoTablero,insumos_faltantes:data.insumos,notas_apertura:data.notas,hora_apertura:data.hora});if(r&&r[0])setTurnoId(r[0].id);}catch(e){}}}/>);
+  if(screen==="shift")return W(<>{cambioMsg&&<div onClick={()=>setCambioMsg("")} style={{background:"#E8F4EC",color:C.green,padding:"12px 16px",fontSize:14,fontWeight:700,textAlign:"center",cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>{cambioMsg} ✕</div>}{avisoPendiente&&<div onClick={async()=>{await ventasApi.reintentar();if(!ventasApi.pendientes().length)setAvisoPendiente(false);}} style={{background:"#FFF1DC",color:"#8A5A12",padding:"10px 16px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"system-ui,-apple-system,sans-serif"}}>⚠️ Una venta está guardada en este teléfono y se subirá cuando haya señal. No la registres de nuevo. (Toca para reintentar)</div>}<TurnoActivo tienda={tienda} seller={seller} sales={sales} ventasPrevias={ventasPrevias} cashMovements={cashMovements} fondo={opening?.fondo} checksDue={checksDue} params={params} onEmbajadoras={()=>{setTicketEmb("");setScreen("embajadoras");}} onCambios={()=>setScreen("cambios")} onNewSale={()=>{setCompra(null);setScreen("newSale");}} onChequeo={()=>setScreen("chequeo")} onSalidaCaja={()=>setScreen("salidaCaja")} onInsumos={()=>setScreen("insumos")} onVerStock={()=>setScreen("verStock")} onCierre={()=>setScreen("cierre")} onSalir={()=>{ turnoGuardado.borrar(); window.location.reload(); }}/></>);
   if(screen==="newSale")return W(<NuevaVenta key={compra?`${compra.ticket}-${compra.items.length}`:"nueva"} ofertas={ofertas} embajadoras={embajadoras} compra={compra} seller={seller} tienda={tienda} onSave={async s=>{
     const ticket=compra?compra.ticket:nuevoTicket(tienda);
     const {_socia,_descuentoPct,_clubRegistrado,_otro,...venta}=s; const v={...venta,ticket};
@@ -3599,7 +3676,33 @@ function HindicaAppInterna(){
   if(screen==="compraLista"&&compra)return W(<CompraLista compra={compra} onOtro={()=>setScreen("newSale")} onEmbajadora={()=>{setTicketEmb(compra.ticket);setCompra(null);setScreen("embajadoras");}} onListo={()=>{setCompra(null);setScreen("shift");}}/>);
   if(screen==="compraLista"){ setTimeout(()=>setScreen("shift"),0); return W(<div style={{minHeight:"100vh",background:C.bg}}/>); }
   if(screen==="embajadoras")return W(<EmbajadorasTienda tienda={tienda} seller={seller} vendedoras={vendedoras} embajadoras={embajadoras} setEmbajadoras={setEmbajadoras} ticketInicial={ticketEmb} params={params} onBack={()=>{setTicketEmb("");setScreen("shift");}}/>);
-  if(screen==="cambios")return W(<div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}><Header title="🎁 Cambios" subtitle={`${seller} · ${tienda}`} color="#B0645A" onBack={()=>setScreen("shift")}/><div style={{padding:"20px 20px 0"}}><BuscarTicket/></div></div>);
+  if(screen==="cambios"){
+    const guardarCambio=async({devuelve,lleva,saldo,pago,nota})=>{
+      // stock: lo devuelto vuelve a la tienda (si se puede vender), lo que se lleva sale
+      setAllStock(prev=>{ let u=prev; const tot=(l,pr)=>l.filter(x=>x.ubicacion===tienda&&x.producto===pr&&x.cantidad>0).reduce((a,x)=>a+x.cantidad,0);
+        const base=x=>{ const joy=x.categoria==="Joyería"; return {tipo:joy?"joyeria":"ropa",categoria:joy?"":x.categoria}; };
+        devuelve.filter(x=>x.vuelve).forEach(x=>{ u=ajustarTotal(u,tienda,x.producto,tot(u,x.producto)+1,base(x)); });
+        lleva.forEach(x=>{ const t=tot(u,x.producto); if(t>0)u=ajustarTotal(u,tienda,x.producto,t-1,base(x)); });
+        return u; });
+      const txt=l=>l.map(x=>`${x.producto} (${fmt(x.precio)})`).join(", ");
+      const medio=MEDIOS_PAGO.find(m=>m.id===pago);
+      addFlag({titulo:`🔄 Cambio en ${tienda}`,detalle:`${seller}. Devolvió: ${txt(devuelve)}. Se llevó: ${txt(lleva)}. ${saldo>0?`Pagó saldo ${fmt(saldo)} (${medio?medio.label:pago}).`:saldo<0?`Diferencia a favor de la clienta ${fmt(-saldo)}: no se devolvió dinero.`:"Sin diferencia."}${nota?` Nota: ${nota}`:""}`,tienda,nivel:"amarillo"});
+      if(saldo>0){
+        const ticket=nuevoTicket(tienda);
+        const v={vendedora:seller,tienda,categoria:"Cambio",producto:`Cambio: ${lleva.map(x=>x.producto).join(" + ")}`,colorBase:"",estampado:"",colorAcento:"",foto:null,precio:saldo,pago,hora:new Date(),ticket};
+        setSales(p=>[...p,v]); setAllSales(p=>[...p,v]);
+        const ok=await ventasApi.guardar({cliente_id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`,turno_id:turnoId,vendedora:seller,tienda,categoria:"Cambio",producto:v.producto,color_base:"",estampado:"",color_acento:"",foto:null,precio:saldo,medio_pago:pago,hora:v.hora,ticket});
+        if(!ok)setAvisoPendiente(true);
+      }
+      setCambioIni(null); setCambioMsg(`✓ Cambio guardado.${saldo>0?` Saldo ${fmt(saldo)} sumado a tus ventas.`:""} El stock de ${tienda} se actualizó.`); setScreen("shift");
+      return {ok:true};
+    };
+    return W(<div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",paddingBottom:40}}><Header title="🔄 Cambios" subtitle={`${seller} · ${tienda}`} color="#B0645A" onBack={()=>{setCambioIni(null);setScreen("shift");}}/><div style={{padding:"20px 20px 0"}}>
+      {cambioIni===null?<><BuscarTicket onUsar={items=>setCambioIni(items)}/>
+        <button onClick={()=>setCambioIni([])} style={{...sBtn("#B0645A",true),fontSize:16,padding:"16px"}}>🔄 Hacer un cambio sin ticket</button></>
+      :<HacerCambio key={cambioIni.length} tienda={tienda} seller={seller} inicial={cambioIni} onGuardar={guardarCambio} onCancel={()=>setCambioIni(null)}/>}
+    </div></div>);
+  }
   if(screen==="chequeo")return W(<ChequeoHorario seller={seller} tienda={tienda} onSave={c=>{setHourlyChecks(p=>[...p,c]);setLastCheck(new Date());if(c.notas)addFlag({titulo:"Reporte en chequeo horario",detalle:c.notas,tienda,nivel:"amarillo"});setScreen("shift");}} onBack={()=>setScreen("shift")}/>);
   if(screen==="salidaCaja")return W(<SalidaCaja seller={seller} onSave={m=>{setCashMovements(p=>[...p,m]);addFlag({titulo:"Salida de caja",detalle:`${seller} retiró ${fmt(m.monto)}: ${m.motivo}`,tienda,nivel:"amarillo"});setScreen("shift");}} onBack={()=>setScreen("shift")}/>);
   if(screen==="insumos")return W(<ReporteInsumos seller={seller} tienda={tienda} onSave={r=>{addFlag({titulo:"Insumos faltantes",detalle:r.items,tienda,nivel:"rojo"});setScreen("shift");}} onBack={()=>setScreen("shift")}/>);
