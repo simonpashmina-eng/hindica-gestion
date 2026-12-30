@@ -2406,7 +2406,15 @@ async function calcularPeriodo(nombre,desde,hasta){
 
 function FinSueldos({clave,equipo=[],comisionPct=3}){
   const [datos,setDatos]=useState(null); const [error,setError]=useState(""); const [msg,setMsg]=useState("");
-  const [tarifaEdit,setTarifaEdit]=useState({}); const [calc,setCalc]=useState(null); const [verHist,setVerHist]=useState(null); const [borrar,setBorrar]=useState(null);
+  const [tarifaEdit,setTarifaEdit]=useState({}); const [calc,setCalc]=useState(null);
+  const [adel,setAdel]=useState(null);   // {n, monto, fecha, nota} formulario de adelanto
+  const adelantosDe=n=>((datos&&datos.adelantos)||[]).filter(a=>a.vendedora===n);
+  const pendientesDe=n=>adelantosDe(n).filter(a=>!a.sueldo_id);
+  const guardarAdelanto=async()=>{ const monto=Number(String(adel.monto).replace(/\D/g,"")); if(!monto)return;
+    const r=await finRpc("fin_adelanto_guardar",{p_clave:clave,a:{vendedora:adel.n,monto,fecha:adel.fecha,nota:adel.nota.trim()}});
+    if(r.error)return setMsg("⚠️ "+(/function|schema/.test(r.error)?"Falta correr el código nuevo de Sueldos en Supabase.":r.error));
+    setMsg(`✓ Adelanto a ${adel.n}: ${fmt(monto)}. Se descontará en su próximo pago.`); setAdel(null); cargar(); };
+  const borrarAdelanto=async id=>{ const r=await finRpc("fin_adelanto_borrar",{p_clave:clave,p_id:id}); if(r.error)return setMsg("⚠️ "+r.error); setMsg("✓ Adelanto eliminado."); cargar(); }; const [verHist,setVerHist]=useState(null); const [borrar,setBorrar]=useState(null);
   const cargar=async()=>{ const r=await finRpc("fin_sueldos_leer",{p_clave:clave}); if(r.error)return setError(r.error); setError(""); setDatos(r.data); };
   useEffect(()=>{ cargar(); },[]);
   const nombres=[...new Set([...equipo.filter(v=>v.activa!==false).map(v=>v.nombre),...((datos&&datos.pagos)||[]).map(p=>p.vendedora)].filter(Boolean))];
@@ -2420,7 +2428,8 @@ function FinSueldos({clave,equipo=[],comisionPct=3}){
     return ()=>{vivo=false;}; },[calc&&calc.cargando,calc&&calc.desde,calc&&calc.hasta]);
   const pagar=async()=>{ const t=tarifaDe(calc.n); const dias=Number(calc.dias)||0; const comision=Math.round((calc.ventas||0)*comisionPct/100); const total=dias*t+comision;
     const r=await finRpc("fin_sueldo_pagar",{p_clave:clave,s:{vendedora:calc.n,desde:calc.desde,hasta:calc.hasta,dias,tarifa_dia:t,ventas:calc.ventas||0,comision_pct:comisionPct,comision,total,pagado_el:finHoy()}});
-    if(r.error)return setCalc(c=>({...c,error:r.error})); setMsg(`✓ Pagado a ${calc.n}: ${fmt(total)} (del ${finFecha(calc.desde)} al ${finFecha(calc.hasta)}). También quedó como gasto en Finanzas.`); setCalc(null); cargar(); window.scrollTo(0,0); };
+    const ad=pendientesDe(calc.n).reduce((a,x)=>a+Number(x.monto),0);
+    if(r.error)return setCalc(c=>({...c,error:r.error})); setMsg(`✓ Pagado a ${calc.n}: ${fmt(Math.max(0,total-ad))}${ad?` (sueldo ${fmt(total)} − adelantos ${fmt(ad)})`:""}, del ${finFecha(calc.desde)} al ${finFecha(calc.hasta)}. También quedó como gasto en Finanzas.`); setCalc(null); cargar(); window.scrollTo(0,0); };
   const borrarPago=async id=>{ const r=await finRpc("fin_sueldo_borrar",{p_clave:clave,p_id:id}); setBorrar(null); if(r.error)return setMsg("⚠️ "+r.error); setMsg("✓ Pago eliminado (y su gasto)."); cargar(); };
   if(error)return <div style={{background:"#FDECEC",color:C.red,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px"}}>{/Falta preparar/.test(error)?"Falta preparar Sueldos en Supabase: corre el código de Sueldos en el SQL Editor.":error}</div>;
   if(!datos)return <div style={{color:C.muted}}>Cargando…</div>;
@@ -2441,6 +2450,27 @@ function FinSueldos({clave,equipo=[],comisionPct=3}){
           <input inputMode="numeric" style={{...sInput,padding:"8px 10px"}} placeholder={t?fmt(t):"$"} value={tarifaEdit[n]!==undefined?(tarifaEdit[n]?Number(tarifaEdit[n]).toLocaleString("es-CL"):""):(t?t.toLocaleString("es-CL"):"")} onChange={e=>setTarifaEdit(x=>({...x,[n]:e.target.value.replace(/\D/g,"")}))} aria-label={`Tarifa por día de ${n}`}/>
           {tarifaEdit[n]!==undefined&&<button onClick={()=>guardarTarifa(n)} style={{...sBtn(C.dark),padding:"8px 12px",fontSize:13}}>Guardar</button>}
         </div>
+        {(()=>{ const pend=pendientesDe(n); const totP=pend.reduce((a,x)=>a+Number(x.monto),0); const enAdel=adel&&adel.n===n;
+          return(<div style={{marginTop:10}}>
+            {pend.length>0&&<div style={{background:"#FFF6E0",borderRadius:10,padding:"8px 10px",fontSize:13}}>
+              <div style={{fontWeight:800,marginBottom:4}}>Adelantos pendientes: {fmt(totP)}</div>
+              {pend.map(a=><div key={a.id} style={{display:"flex",justifyContent:"space-between",gap:8,color:C.muted,padding:"2px 0"}}><span>{finFecha(a.fecha)}{a.nota?` · ${a.nota}`:""}</span><span><b style={{color:C.text}}>{fmt(Number(a.monto))}</b> <button onClick={()=>borrarAdelanto(a.id)} aria-label="Eliminar adelanto" style={{background:"none",border:"none",cursor:"pointer",fontSize:13}}>✕</button></span></div>)}
+              <div style={{fontSize:11,color:C.muted,marginTop:4}}>Se descuentan solos en el próximo pago.</div>
+            </div>}
+            {!enAdel?<button onClick={()=>{setMsg("");setAdel({n,monto:"",fecha:finHoy(),nota:""});}} style={{background:"none",border:"none",color:C.orange,fontSize:14,fontWeight:800,cursor:"pointer",fontFamily:"inherit",padding:"8px 0 0"}}>＋ Dar un adelanto</button>
+            :<div style={{background:"#F7F4EF",borderRadius:10,padding:10,marginTop:8}}>
+              <div style={{fontSize:14,fontWeight:800,marginBottom:8}}>Adelanto para {n}</div>
+              <div style={{display:"flex",gap:8}}>
+                <input inputMode="numeric" autoFocus style={{...sInput,flex:1,padding:"10px"}} placeholder="Monto $" value={adel.monto?Number(adel.monto).toLocaleString("es-CL"):""} onChange={e=>setAdel(x=>({...x,monto:e.target.value.replace(/\D/g,"")}))} aria-label="Monto del adelanto"/>
+                <input type="date" style={{...sInput,flex:1,padding:"10px"}} value={adel.fecha} onChange={e=>setAdel(x=>({...x,fecha:e.target.value}))} aria-label="Fecha del adelanto"/>
+              </div>
+              <input style={{...sInput,padding:"10px",marginTop:8}} placeholder="Nota (opcional)" value={adel.nota} onChange={e=>setAdel(x=>({...x,nota:e.target.value}))}/>
+              <div style={{display:"flex",gap:8,marginTop:8}}>
+                <button onClick={()=>setAdel(null)} style={{...sBtn(C.white,true),color:C.text,border:`1px solid ${C.border}`,flex:1,fontSize:14,padding:"10px"}}>Cancelar</button>
+                <button onClick={guardarAdelanto} disabled={!adel.monto} style={{...sBtn(C.orange,true),flex:2,fontSize:14,padding:"10px",opacity:adel.monto?1:0.5}}>✓ Guardar adelanto</button>
+              </div>
+            </div>}
+          </div>); })()}
         {!enCalc&&<button onClick={()=>abrirCalc(n)} disabled={!t} style={{...sBtn(C.green,true),marginTop:12,fontSize:15,opacity:t?1:0.5}}>{t?"💵 Calcular próximo pago":"Pon la tarifa por día para calcular"}</button>}
         {enCalc&&<div style={{background:"#F7F4EF",borderRadius:12,padding:12,marginTop:12}}>
           <div style={{display:"flex",gap:8}}>
@@ -2462,7 +2492,13 @@ function FinSueldos({clave,equipo=[],comisionPct=3}){
             </div>
             <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"6px 0"}}><span>{Number(calc.dias)||0} días × {fmt(t)}</span><b>{fmt((Number(calc.dias)||0)*t)}</b></div>
             <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"6px 0"}}><span>Comisión {comisionPct}% de {fmt(calc.ventas)} ({calc.nVentas} ventas)</span><b>{fmt(Math.round(calc.ventas*comisionPct/100))}</b></div>
-            <div style={{display:"flex",justifyContent:"space-between",fontSize:18,padding:"8px 0 0",borderTop:`2px solid ${C.text}`,marginTop:4}}><b>Total a pagar</b><b style={{color:C.green}}>{fmt((Number(calc.dias)||0)*t+Math.round(calc.ventas*comisionPct/100))}</b></div>
+            {(()=>{ const tot=(Number(calc.dias)||0)*t+Math.round(calc.ventas*comisionPct/100); const ad=pendientesDe(calc.n).reduce((a,x)=>a+Number(x.monto),0);
+              return ad>0?<>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"6px 0",borderTop:`1px solid ${C.border}`,marginTop:4}}><span>Sueldo del período</span><b>{fmt(tot)}</b></div>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:14,padding:"6px 0",color:C.orange}}><span>− Adelantos ya entregados</span><b>− {fmt(ad)}</b></div>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:18,padding:"8px 0 0",borderTop:`2px solid ${C.text}`}}><b>A pagar ahora</b><b style={{color:tot-ad<0?C.red:C.green}}>{fmt(Math.max(0,tot-ad))}</b></div>
+                {tot-ad<0&&<div style={{fontSize:12,color:C.red,marginTop:4}}>Los adelantos superan el sueldo por {fmt(ad-tot)}.</div>}</>
+              :<div style={{display:"flex",justifyContent:"space-between",fontSize:18,padding:"8px 0 0",borderTop:`2px solid ${C.text}`,marginTop:4}}><b>Total a pagar</b><b style={{color:C.green}}>{fmt(tot)}</b></div>; })()}
             <div style={{fontSize:11,color:C.muted,marginTop:4}}>Las ventas se cuentan por la hora real de cada venta. Si trabajó un día sin abrir turno en la app, súmalo al número de días.</div>
             {calc.error&&<div style={{color:C.red,marginTop:8,fontSize:13}}>{calc.error}</div>}
             <div style={{display:"flex",gap:8,marginTop:12}}>
@@ -2473,7 +2509,7 @@ function FinSueldos({clave,equipo=[],comisionPct=3}){
         {ps.length>0&&<button onClick={()=>setVerHist(verHist===n?null:n)} style={{background:"none",border:"none",color:C.purple,fontSize:13,fontWeight:700,marginTop:10,cursor:"pointer",fontFamily:"inherit",padding:0}}>{verHist===n?"Ocultar pagos":`Ver pagos (${ps.length})`}</button>}
         {verHist===n&&ps.map(p=>(<div key={p.id} style={{borderTop:`1px solid ${C.border}`,padding:"8px 0",fontSize:13}}>
           <div style={{display:"flex",justifyContent:"space-between"}}><span>{finFecha(p.desde)} – {finFecha(p.hasta)} · pagado {finFecha(p.pagado_el)}</span><b>{fmt(Number(p.total))}</b></div>
-          <div style={{color:C.muted,fontSize:12}}>{p.dias} días × {fmt(Number(p.tarifa_dia))} + comisión {fmt(Number(p.comision))} (ventas {fmt(Number(p.ventas))})
+          <div style={{color:C.muted,fontSize:12}}>{p.dias} días × {fmt(Number(p.tarifa_dia))} + comisión {fmt(Number(p.comision))} (ventas {fmt(Number(p.ventas))}){Number(p.adelantos)>0?` − adelantos ${fmt(Number(p.adelantos))} = pagado ${fmt(Number(p.a_pagar))}`:""}
             {borrar!==p.id?<button onClick={()=>setBorrar(p.id)} style={{background:"none",border:"none",color:C.red,fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>eliminar</button>
             :<span> · ¿Eliminar? <button onClick={()=>borrarPago(p.id)} style={{background:"none",border:"none",color:C.red,fontWeight:800,fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>Sí</button><button onClick={()=>setBorrar(null)} style={{background:"none",border:"none",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>No</button></span>}</div>
         </div>))}
