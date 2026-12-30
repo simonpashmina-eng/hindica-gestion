@@ -1966,29 +1966,34 @@ function VentasDelDia({k,tienda,allSales,setAllSales,setAllStock,onClose}){
   return(<div style={{marginTop:14,borderTop:`2px solid ${C.purple}`,paddingTop:12}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,gap:8}}>
       <div><div style={{fontSize:15,fontWeight:800}}>{d.toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"long"})}{tienda?` · ${tienda}`:" · todas las tiendas"}</div>
-        <div style={{fontSize:12,color:C.muted}}>{lista.length} {lista.length===1?"venta":"ventas"} · {fmt(total)}</div></div>
+        <div style={{fontSize:12,color:C.muted}}>{agruparCompras(lista).length} {agruparCompras(lista).length===1?"compra":"compras"} · {lista.length} {lista.length===1?"artículo":"artículos"} · {fmt(total)}</div></div>
       <button onClick={onClose} style={{border:"none",background:"#EEE8F3",color:C.purple,borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Cerrar</button>
     </div>
     {msg&&<div style={{fontSize:13,fontWeight:700,color:msg.startsWith("✓")?C.green:C.red,margin:"6px 0 10px"}}>{msg}</div>}
     {lista.length===0&&<div style={{fontSize:13,color:C.muted}}>No hay ventas.</div>}
-    {lista.map((s,i)=>{ const previa=lista[i-1]; const repetida=previa&&previa.producto===s.producto&&previa.precio===s.precio&&previa.vendedora===s.vendedora&&previa.tienda===s.tienda&&Math.abs((fechaVenta(s)||0)-(fechaVenta(previa)||0))<10*60*1000;
-      return(<div key={s.id??i} style={{padding:"9px 0",borderTop:`1px solid ${C.border}`}}>
-        <div style={{display:"flex",gap:8,alignItems:"flex-start"}}>
-          <div style={{fontSize:12,color:C.muted,width:42,flexShrink:0,paddingTop:2}}>{hora(s)}</div>
-          <div style={{flex:1,minWidth:0}}>
-            <div style={{fontSize:14,fontWeight:700}}>{s.producto}{repetida&&<span style={{fontSize:11,color:C.orange,fontWeight:800}}> · ¿repetida?</span>}</div>
-            <div style={{fontSize:12,color:C.muted}}>{s.vendedora}{!tienda?` · ${s.tienda}`:""} · {pagoTxt(s)}{s.descuento&&s.descuento!=="0"?` · desc. ${s.descuento}${String(s.descuento).includes("%")?"":"%"}`:""}{s.nombre_socia?` (${s.nombre_socia})`:""}{s.ticket?` · ${s.ticket}`:""}</div>
-          </div>
-          <div style={{fontSize:14,fontWeight:800,whiteSpace:"nowrap"}}>{fmt(s.precio)}</div>
-          <button onClick={()=>{setConfirmar(confirmar===s.id?null:s.id);setMsg("");}} aria-label="Eliminar venta" style={{border:"none",background:"transparent",fontSize:16,cursor:"pointer",padding:"0 2px"}}>🗑️</button>
+    {agruparCompras(lista).map((items,gi)=>{ const s0=items[0]; const totC=items.reduce((a,x)=>a+(x.precio||0),0); const multi=items.length>1;
+      return(<div key={s0.ticket||s0.id||gi} style={{padding:"10px 0",borderTop:`1px solid ${C.border}`}}>
+        <div style={{display:"flex",gap:8,alignItems:"flex-start",marginBottom:4}}>
+          <div style={{fontSize:12,color:C.muted,width:42,flexShrink:0,paddingTop:2}}>{hora(s0)}</div>
+          <div style={{flex:1,minWidth:0,fontSize:12,color:C.muted}}><b style={{color:C.text}}>{s0.vendedora}</b>{!tienda?` · ${s0.tienda}`:""} · {pagoTxt(s0)}{s0.nombre_socia?` · socia ${s0.nombre_socia}`:""}{s0.ticket?` · ${s0.ticket}`:""}</div>
+          {multi&&<div style={{fontSize:15,fontWeight:900,whiteSpace:"nowrap"}}>{fmt(totC)}</div>}
         </div>
-        {confirmar===s.id&&<div style={{background:"#FDECEC",borderRadius:10,padding:10,marginTop:8}}>
-          <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>¿Eliminar esta venta ({s.producto}, {fmt(s.precio)})? Se devuelve 1 al stock de {s.tienda}. No se puede deshacer.</div>
-          <div style={{display:"flex",gap:8}}>
-            <button onClick={()=>setConfirmar(null)} style={{...sBtn(C.border,true),color:C.text,padding:"10px",fontSize:13}}>No</button>
-            <button disabled={borrando} onClick={()=>eliminar(s)} style={{...sBtn(C.red,true),padding:"10px",fontSize:13,opacity:borrando?0.6:1}}>{borrando?"Eliminando…":"Sí, eliminar"}</button>
+        {items.map((s,i)=>{ const idx=lista.indexOf(s); const previa=lista[idx-1]; const repetida=previa&&(!s.ticket||previa.ticket!==s.ticket)&&previa.producto===s.producto&&previa.precio===s.precio&&previa.vendedora===s.vendedora&&previa.tienda===s.tienda&&Math.abs((fechaVenta(s)||0)-(fechaVenta(previa)||0))<10*60*1000;
+          return(<div key={s.id??i} style={{marginLeft:50}}>
+          <div style={{display:"flex",gap:8,alignItems:"center",padding:"3px 0"}}>
+            <div style={{flex:1,minWidth:0,fontSize:14,fontWeight:multi?600:700}}>{multi?"• ":""}{s.producto}{s.descuento&&s.descuento!=="0"?<span style={{fontSize:11,color:C.green,fontWeight:700}}> −{String(s.descuento).replace(/%$/,"")}%</span>:null}{repetida&&<span style={{fontSize:11,color:C.orange,fontWeight:800}}> · ¿repetida?</span>}</div>
+            <div style={{fontSize:14,fontWeight:multi?600:800,whiteSpace:"nowrap"}}>{fmt(s.precio)}</div>
+            <button onClick={()=>{setConfirmar(confirmar===s.id?null:s.id);setMsg("");}} aria-label={`Eliminar ${s.producto}`} style={{border:"none",background:"transparent",fontSize:15,cursor:"pointer",padding:"0 2px"}}>🗑️</button>
           </div>
-        </div>}
+          {confirmar===s.id&&<div style={{background:"#FDECEC",borderRadius:10,padding:10,margin:"6px 0"}}>
+            <div style={{fontSize:13,fontWeight:700,marginBottom:8}}>¿Eliminar {s.producto} ({fmt(s.precio)}){multi?" de esta compra":""}?{s.categoria!=="Cambio"?` Se devuelve 1 al stock de ${s.tienda}.`:""} No se puede deshacer.</div>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={()=>setConfirmar(null)} style={{...sBtn(C.border,true),color:C.text,padding:"10px",fontSize:13}}>No</button>
+              <button disabled={borrando} onClick={()=>eliminar(s)} style={{...sBtn(C.red,true),padding:"10px",fontSize:13,opacity:borrando?0.6:1}}>{borrando?"Eliminando…":"Sí, eliminar"}</button>
+            </div>
+          </div>}
+        </div>);})}
+        {multi&&<div style={{marginLeft:50,fontSize:12,color:C.muted,borderTop:`1px dashed ${C.border}`,marginTop:4,paddingTop:4,display:"flex",justifyContent:"space-between"}}><span>{items.length} artículos</span><b style={{color:C.text}}>Total {fmt(totC)}</b></div>}
       </div>);})}
   </div>);
 }
