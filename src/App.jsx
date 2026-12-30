@@ -95,10 +95,13 @@ const cfgApi = {
   async guardarClave(clave,valor){ const r=await fetch(`${SUPABASE_URL}/rest/v1/config_app`,{method:"POST",headers:{...stockHeaders,Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({clave,valor})}); if(!r.ok)throw new Error(await r.text()); },
 };
 // Fecha de una venta: usa "hora" si trae fecha completa; si no, la fecha en que se guardó (created_at)
+// Fechas que vienen de la base: si una columna es "timestamp" sin zona, llega como "2026-12-29T01:10:00" (hora UTC sin la Z)
+// y el teléfono la leería como hora de Chile (3 horas corrida → ventas de la noche caían en el día siguiente). Se lee como UTC.
+const fechaDB = x => { if(x instanceof Date) return x; if(typeof x==="string"&&/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(x)) return new Date(x.replace(" ","T")+"Z"); return new Date(x); };
 const fechaVenta = s => {
-  const h = s && s.hora ? new Date(s.hora) : null;
+  const h = s && s.hora ? fechaDB(s.hora) : null;
   if (h && !isNaN(h) && String(s.hora).length > 10) return h;
-  const c = s && s.created_at ? new Date(s.created_at) : null;
+  const c = s && s.created_at ? fechaDB(s.created_at) : null;
   if (c && !isNaN(c)) return c;
   return h && !isNaN(h) ? h : null;
 };
@@ -1496,7 +1499,7 @@ function Conteos({tiendas}){
     </div>
     {lista===null?<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:13,padding:30}}>Cargando…</div>
     :vis.length===0?<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:14,padding:30}}>Aún no hay conteos{tienda?` en ${tienda}`:""}.</div>
-    :vis.map(c=>{ const f=c.created_at?new Date(c.created_at):null; const ls=Array.isArray(c.lineas)?c.lineas:[]; const difs=ls.filter(l=>l.contado!==l.esperado); const open=abierto===c.id; return(
+    :vis.map(c=>{ const f=c.created_at?fechaDB(c.created_at):null; const ls=Array.isArray(c.lineas)?c.lineas:[]; const difs=ls.filter(l=>l.contado!==l.esperado); const open=abierto===c.id; return(
       <div key={c.id} style={sCard({borderLeft:`4px solid ${c.faltan?C.red:c.sobran?C.gold:C.green}`})}>
         <div onClick={()=>setAbierto(open?null:c.id)} style={{cursor:"pointer"}}>
           <div style={{display:"flex",justifyContent:"space-between",gap:8}}>
@@ -1550,7 +1553,7 @@ function Aperturas({tiendas}){
     :<>
       {error&&<div style={{...sCard(),color:C.red,fontSize:14}}>{error}</div>}
       {!error&&lista.length===0&&<div style={{...sCard(),textAlign:"center",color:C.muted,fontSize:14,padding:30}}>Nadie abrió {tienda?`en ${tienda} `:""}ese día.</div>}
-      {lista.map(t=>{ const h=t.hora_apertura?new Date(t.hora_apertura):null; return(
+      {lista.map(t=>{ const h=t.hora_apertura?fechaDB(t.hora_apertura):null; return(
         <div key={t.id} style={sCard()}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10,gap:8}}>
             <div><div style={{fontSize:16,fontWeight:800}}>{t.tienda}</div><div style={{fontSize:13,color:C.muted}}>{t.vendedora} · abrió {h?fmtTime(h):""}{t.cerrado?" · turno cerrado":""}</div></div>
@@ -2390,14 +2393,14 @@ async function calcularPeriodo(nombre,desde,hasta){
     finTraerTodo(`${SUPABASE_URL}/rest/v1/turnos?select=hora_apertura,tienda&${q}&hora_apertura=gte.${encodeURIComponent(ini)}&hora_apertura=lt.${encodeURIComponent(fin)}`),
     finTraerTodo(`${SUPABASE_URL}/rest/v1/ventas?select=precio,hora,created_at&${q}&created_at=gte.${encodeURIComponent(sumarDias(desde,-1)+"T00:00:00")}&created_at=lt.${encodeURIComponent(sumarDias(hasta,2)+"T00:00:00")}`)]);
   if(turnos===null||ventas===null)return null;
-  const diaCL=d=>new Date(d).toLocaleDateString("en-CA",{timeZone:"America/Santiago"});
-  const horaCL=d=>Number(new Date(d).toLocaleTimeString("en-GB",{timeZone:"America/Santiago",hour:"2-digit",hour12:false}).slice(0,2));
+  const diaCL=d=>fechaDB(d).toLocaleDateString("en-CA",{timeZone:"America/Santiago"});
+  const horaCL=d=>Number(fechaDB(d).toLocaleTimeString("en-GB",{timeZone:"America/Santiago",hour:"2-digit",hour12:false}).slice(0,2));
   // ventas por día según la hora real de la venta
   const vs=ventas.map(v=>({precio:v.precio||0,dia:diaCL(fechaVenta(v)||v.created_at)})).filter(v=>v.dia>=desde&&v.dia<=hasta);
   const porDia={}; turnos.forEach(t=>{ const k=diaCL(t.hora_apertura); const h=horaCL(t.hora_apertura); const x=porDia[k]||(porDia[k]={dia:k,aperturas:[],tiendas:new Set()}); x.aperturas.push(h); if(t.tienda)x.tiendas.add(t.tienda); });
   const dias=Object.values(porDia).sort((a,b)=>a.dia<b.dia?-1:1).map(x=>{ const vd=vs.filter(v=>v.dia===x.dia); const hNormal=x.aperturas.some(h=>h>=6&&h<22);
-    // Un día cuenta si abrió turno en horario normal (6:00–22:00) o si vendió algo ese día. Un turno abierto de madrugada sin ventas (p. ej. el teléfono se recargó) no cuenta.
-    return {dia:x.dia,hora:Math.min(...x.aperturas),tiendas:[...x.tiendas].join(", "),nVentas:vd.length,monto:vd.reduce((a,v)=>a+v.precio,0),cuenta:hNormal||vd.length>0,raro:!hNormal}; });
+    // Un día cuenta solo si vendió algo ese día. Un turno sin ventas (abrió la app en la casa para revisar algo, o el teléfono se recargó de madrugada) queda sin marcar; la dueña lo marca si de verdad trabajó.
+    return {dia:x.dia,hora:Math.min(...x.aperturas),tiendas:[...x.tiendas].join(", "),nVentas:vd.length,monto:vd.reduce((a,v)=>a+v.precio,0),cuenta:vd.length>0,raro:!hNormal}; });
   return {dias,ventas:vs.reduce((a,v)=>a+v.precio,0),nVentas:vs.length};
 }
 
@@ -2423,7 +2426,7 @@ function FinSueldos({clave,equipo=[],comisionPct=3}){
   if(!datos)return <div style={{color:C.muted}}>Cargando…</div>;
   return(<>
     {msg&&<div style={{background:msg.startsWith("✓")?"#E8F4EC":"#FDECEC",color:msg.startsWith("✓")?C.green:C.red,fontWeight:700,fontSize:14,borderRadius:10,padding:"10px 12px",marginBottom:12}}>{msg}</div>}
-    <div style={{fontSize:13,color:C.muted,marginBottom:12}}>Sueldo = días trabajados × tarifa por día + {comisionPct}% de sus ventas. Los días salen de los turnos abiertos en la app. Se paga cada 2 semanas.</div>
+    <div style={{fontSize:13,color:C.muted,marginBottom:12}}>Sueldo = días trabajados × tarifa por día + {comisionPct}% de sus ventas. Los días salen de los turnos abiertos en la app: se marcan solos los días con ventas; un día con turno pero sin ventas (p. ej. abrió la app en la casa) queda sin marcar, márcalo tú si trabajó. Se paga cada 2 semanas.</div>
     {nombres.length===0&&<div style={sCard()}><div style={{color:C.muted}}>No hay vendedoras activas en Configuración.</div></div>}
     {nombres.map(n=>{ const ps=pagosDe(n); const ult=ps[0]; const t=tarifaDe(n); const enCalc=calc&&calc.n===n;
       const atrasado=ult&&sumarDias(ult.hasta,14)<finHoy();
@@ -2447,9 +2450,9 @@ function FinSueldos({clave,equipo=[],comisionPct=3}){
           {calc.cargando?<div style={{color:C.muted,marginTop:10}}>Calculando…</div>:calc.error&&!calc.listaDias?<div style={{color:C.red,marginTop:10,fontSize:13}}>{calc.error}</div>:<>
             <div style={{marginTop:12}}>
               {calc.listaDias.length===0&&<div style={{fontSize:13,color:C.muted}}>Sin turnos en la app en estas fechas.</div>}
-              {calc.listaDias.map((d,i)=>(<label key={d.dia} style={{display:"flex",gap:8,alignItems:"center",padding:"6px 0",borderBottom:`1px solid ${C.border}`,fontSize:13,cursor:"pointer",background:d.raro&&!d.nVentas?"#FFF6E0":"transparent"}}>
+              {calc.listaDias.map((d,i)=>(<label key={d.dia} style={{display:"flex",gap:8,alignItems:"center",padding:"6px 0",borderBottom:`1px solid ${C.border}`,fontSize:13,cursor:"pointer",background:!d.nVentas?"#FFF6E0":"transparent"}}>
                 <input type="checkbox" checked={d.cuenta} onChange={e=>setCalc(c=>{ const l=c.listaDias.map((x,j)=>j===i?{...x,cuenta:e.target.checked}:x); return {...c,listaDias:l,dias:String(l.filter(x=>x.cuenta).length)}; })}/>
-                <span style={{flex:1}}><b>{new Date(d.dia+"T12:00:00").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"})}</b> · abrió {String(d.hora).padStart(2,"0")}:00{d.tiendas?` · ${d.tiendas}`:""}{d.raro&&!d.nVentas?<span style={{color:C.orange,fontWeight:700}}> · de madrugada y sin ventas</span>:""}</span>
+                <span style={{flex:1}}><b>{new Date(d.dia+"T12:00:00").toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"})}</b> · abrió {String(d.hora).padStart(2,"0")}:00{d.tiendas?` · ${d.tiendas}`:""}{!d.nVentas?<span style={{color:C.orange,fontWeight:700}}> · {d.raro?"de madrugada y ":""}sin ventas</span>:""}</span>
                 <span style={{color:C.muted,whiteSpace:"nowrap"}}>{d.nVentas} vtas · {fmt(d.monto)}</span>
               </label>))}
             </div>
@@ -3650,7 +3653,7 @@ function HindicaAppInterna(){
     }catch(e){ return null; }
   };
   const retomarTurno=row=>{
-    const inicio=new Date(row.hora_apertura);
+    const inicio=fechaDB(row.hora_apertura);
     setTurnoId(row.id); setOpening({fondo:Number(row.fondo_caja)||0,insumos:row.insumos_faltantes,notas:row.notas_apertura}); setShiftStart(inicio); setCashMovements([]);
     setScreen("shift"); cargarVentasTurno(seller,tienda,inicio,row.id);
   };
@@ -3730,7 +3733,7 @@ function HindicaAppInterna(){
     const ref=lastCheck||shiftStart;
     const mins=(now-ref)/60000;
     const lastSale=sales.length>0?sales[sales.length-1]:null;
-    const busy=lastSale&&(now-new Date(lastSale.hora))/60000<60;
+    const busy=lastSale&&(now-fechaDB(lastSale.hora))/60000<60;
     return busy?mins>80:mins>120;
   })();
 
@@ -3772,7 +3775,7 @@ function HindicaAppInterna(){
   if(screen==="retomar"&&turnoEncontrado)return W(
     <div style={{background:C.bg,minHeight:"100vh",fontFamily:"system-ui,-apple-system,sans-serif",display:"flex",flexDirection:"column",justifyContent:"center",padding:24}}>
       <div style={{textAlign:"center",marginBottom:24}}><div style={{fontSize:48}}>⚡</div><div style={{fontSize:24,fontWeight:900,marginTop:8}}>¡Hola, {seller}!</div>
-        <div style={{fontSize:15,color:C.muted,marginTop:8,lineHeight:1.5}}>Ya abriste tu turno hoy en {tienda} a las {fmtTime(new Date(turnoEncontrado.hora_apertura))}</div></div>
+        <div style={{fontSize:15,color:C.muted,marginTop:8,lineHeight:1.5}}>Ya abriste tu turno hoy en {tienda} a las {fmtTime(fechaDB(turnoEncontrado.hora_apertura))}</div></div>
       <button onClick={()=>retomarTurno(turnoEncontrado)} style={{...sBtn(C.orange,true),padding:"20px",fontSize:18,borderRadius:16,marginBottom:12}}>▶️ Continuar mi turno</button>
       <div style={{fontSize:13,color:C.muted,textAlign:"center",marginBottom:20}}>Vuelves directo a tus ventas, sin repetir la apertura.</div>
       <button onClick={()=>{setTurnoEncontrado(null);setScreen("opening");}} style={{background:"none",border:`1.5px solid ${C.border}`,borderRadius:12,padding:"12px",fontSize:14,color:C.muted,cursor:"pointer",fontFamily:"inherit"}}>Es un turno nuevo: abrir de nuevo</button>
